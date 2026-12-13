@@ -11,8 +11,13 @@ Linguistic & Biomechanical Specification
 
 * **Works on Any Keyboard:** Strike keys simultaneously (**Pure Chords** on NKRO mechanical boards) or roll them with slight overlap (**Legato Arpeggios** on 2KRO laptop keyboards).
 * **Two-Layer Architecture:**
-* **Layer 1 (Words):** Press the **first letter + up to 4 consonants/operators** (strictly orthographic, ranked by Zipf's Law). Short English monosyllables use full letters (`cat`, `boat`); longer words use consonant skeletons (`imprt`, `tbj`).
-* **Layer 2 (Phrases & Custom):** Hold **`Space` + 2–4 keys** to output high-frequency phrases (`Space + ihv` $\rightarrow$ *I have*; `Space + dla` $\rightarrow$ *de la*) or user-defined snippets.
+  * **Layer 1 (Words):** Press the **first letter + up to 4 consonants/operators** (strictly orthographic, ranked by Zipf's Law). Short English monosyllables use full letters (`cat`, `boat`); longer words use consonant skeletons (`imprt`, `tbj`).
+  * **Layer 2 (Phrases & Custom):** Hold **`Space` + 2–4 keys** to output high-frequency phrases (`Space + ihv` $\rightarrow$ *I have*; `Space + dla` $\rightarrow$ *de la*) or user-defined snippets.
+
+> 👉 **Note:**
+>
+> * **Chord (held) + `Space`** = Cycle alternative words
+> * **`Space` (held) + Chord** = Layer 2 (Phrases & Custom Chords)
 
 * **Morphological Operators:** Compress common prefixes and suffixes into single keys without memorizing arbitrary steno codes—mapped to `Caps Lock` and right-hand punctuation (`;`, `'`, `,`, `.`) in **English**, and low-frequency letters (`W`, `K`, `H`) plus punctuation/`Ñ` in **Spanish**.
 * **Spacebar Carousel:** Tap `Space` alone after a Layer 1 chord to cycle through alternative Zipf-ranked matches in place.

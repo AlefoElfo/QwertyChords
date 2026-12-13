@@ -1,10 +1,8 @@
 # QwertyChords
 
-**A high-speed, hybrid typing system for standard QWERTY keyboards using consonant skeletons (abjad), morphemic compression, and chords or legato arpeggios.**
+**A high-speed, hybrid typing system for standard QWERTY keyboards using consonant skeletons (abjad), morphemic compression by "playing" 🎵 chords or 🎶 legato arpeggios.**
 
 > This project was initially designed in Spanish. Both languages share the same core engine, with dedicated language profiles handling each language's specific rules.
-
-- [Read the Spanish version of this README](./README.es.md)
 
 For years, I looked for ways to break past my typing speed plateau. I went from refining my touch-typing on QWERTY to learning Dvorak, and eventually discovered stenography. While steno offers remarkable speed, traditional steno systems are walled gardens: they demand specialized hardware and force you to memorize thousands of arbitrary chord combinations with steep, non-intuitive learning curves.
 
@@ -21,7 +19,7 @@ You stay in normal QWERTY at all times and naturally step up into chords or phra
 ```mermaid
 flowchart LR
     L0["<b>Base: Standard QWERTY</b><br/>Normal typing & OS shortcuts"]
-    L1["<b>Layer 1: Word Chords</b><br/>1st letter + up to 4 keys"]
+    L1["<b>Layer 1: Word Chords</b><br/>1st letter + up to 4 keys of the target word"]
     L2["<b>Layer 2: Phrase & Custom</b><br/>Space + 2 to 4 keys"]
 
     L0 -->|"Overlap keys<br/>(chord or arpeggio)"| L1
@@ -29,9 +27,12 @@ flowchart LR
 
 ```
 
-- **Base Layer — Standard QWERTY:** Your everyday keyboard, untouched. Single sequential keystrokes, punctuation, and OS shortcuts (`Ctrl+C`, `Cmd+Tab`) pass straight through as usual.
-- **Layer 1 — Word Chords:** Activates automatically when you overlap 2 to 5 keys (starting with the word's first letter). It outputs single, correctly spelled words and inflected forms based on consonant skeletons and morphological operators.
-- **Layer 2 — Phrase & Custom Chords:** Activates when you hold **`Space`** as your first key together with 2 to 4 keys. It outputs high-frequency multi-word phrases (*I have*, *do you*, *in the*) or your own custom snippets, emails, and code shortcuts.
+* **Base Layer — Standard QWERTY:** Your everyday keyboard, untouched. Single sequential keystrokes, punctuation, and OS shortcuts (`Ctrl+C`, `Cmd+Tab`) pass straight through as usual.
+* **Layer 1 — Word Chords:** Activates automatically when you overlap 2 to 5 keys. For example, to write **`Music`**:
+  * **Mandatory:** Attach the first letter of the target word (**`M`**)
+  * **Optional:** Add up to 4 keys using consonant skeletons and morphological operators (**`sc`**)
+  * **Result:** Outputs **`Music`** (or inflected forms when paired with an operator)
+* **Layer 2 — Phrase & Custom Chords:** Activates when you hold **`Space`** as your first key together with 2 to 4 keys. It outputs high-frequency multi-word phrases (*I have*, *do you*, *in the*) or your own custom snippets, emails, and code shortcuts.
 
 ---
 
@@ -78,11 +79,16 @@ Hold **`Space`** as your first key and chord 2 to 4 letters to output entire phr
 
 ### 🔄 Cycle Matches Just Like `Alt + Tab`
 
-What happens when multiple words share the same consonants, like **week**, **wake**, and **weak** (`w` + `k`)?
+What happens when multiple words share the same consonant skeleton, like **week**, **wake**, and **weak** (`w` + `k`)?
 
-1. Press **`w` + `k**` → QwertyChords immediately outputs the most frequent match: **week**.
-2. Tap **`Space`** alone → It swaps **week** in place for the next match: **wake**.
+1. Press **`w` + `k`** → QwertyChords immediately outputs the most frequent match: **week**.
+2. While holding the chord (or staying in the arpeggio), tap **`Space`** → It swaps **week** in place for the next match: **wake**.
 3. Keep typing normally to lock in your choice and move on.
+
+> 👉 **Note:**
+>
+> * **Chord (held) + `Space`** = Cycle alternative words
+> * **`Space` (held) + Chord** = Layer 2 (Phrases & Custom Chords)
 
 ---
 
