@@ -1,0 +1,49 @@
+[en top-10000] Arpeggio (ordered, canonical): top1=91.1% ambiguous_tokens=54.4% miss=1/11.2 keys=6607 largest=('trs', 18)
+[en top-10000] Pure Chord (anchored set): top1=88.3% ambiguous_tokens=59.7% miss=1/8.6 keys=5535 largest=('nprst', 21)
+[en top-10000] Ordered + 1st vowel (optimistic Law 5): top1=94.3% ambiguous_tokens=37.6% miss=1/17.6 keys=7819 largest=('invst+e', 14)
+[en top-10000] Pure abjad (README marketing): top1=79.5% ambiguous_tokens=84.3% miss=1/4.9 keys=5359 largest=('pr', 25)
+[en top-50000] Arpeggio (ordered, canonical): top1=88.4% ambiguous_tokens=72.5% miss=1/8.6 keys=24011 largest=('trs', 66)
+[en top-50000] Pure Chord (anchored set): top1=84.9% ambiguous_tokens=81.8% miss=1/6.6 keys=16263 largest=('cnrst', 77)
+[en top-50000] Ordered + 1st vowel (optimistic Law 5): top1=92.4% ambiguous_tokens=63.5% miss=1/13.2 keys=31638 largest=('elctr+e', 35)
+[en top-50000] Pure abjad (README marketing): top1=76.9% ambiguous_tokens=94.1% miss=1/4.3 keys=19094 largest=('mr', 74)
+
+[es top-10000] Arpeggio (ordered, canonical): top1=73.0% ambiguous_tokens=88.6% miss=1/3.7 keys=4445 largest=('cr', 40)
+[es top-10000] Pure Chord (anchored set): top1=70.7% ambiguous_tokens=91.5% miss=1/3.4 keys=3548 largest=('cr', 40)
+[es top-10000] Ordered + 1st vowel (optimistic Law 5): top1=87.0% ambiguous_tokens=68.4% miss=1/7.7 keys=5817 largest=('prsnt+e', 20)
+[es top-10000] Pure abjad (README marketing): top1=72.2% ambiguous_tokens=88.9% miss=1/3.6 keys=4365 largest=('cr', 41)
+[es top-50000] Arpeggio (ordered, canonical): top1=69.6% ambiguous_tokens=97.0% miss=1/3.3 keys=15122 largest=('cr', 114)
+[es top-50000] Pure Chord (anchored set): top1=66.7% ambiguous_tokens=98.5% miss=1/3.0 keys=9833 largest=('cnrst', 146)
+[es top-50000] Ordered + 1st vowel (optimistic Law 5): top1=83.5% ambiguous_tokens=85.5% miss=1/6.1 keys=21360 largest=('cmprt+o', 66)
+[es top-50000] Pure abjad (README marketing): top1=68.8% ambiguous_tokens=97.2% miss=1/3.2 keys=14554 largest=('cr', 125)
+
+--- Spec example buckets (ordered canonical, top-50k) ---
+en th canonical: ['teeth', 'th', 'tooth', 'tahoe', 'theta', 'tahiti', 'tithe', 'tht'] | abjad: ['the', 'that', 'they', 'teeth', 'tho', 'th', 'thai', 'thou']
+en wt canonical: ['witty', 'wyatt', 'wt', 'waite'] | abjad: ['wait', 'wet', 'wit', 'watt', 'witty', 'wyatt', 'wat', 'wt']
+en fr canonical: ['fr', 'fairy', 'ferry', 'ferrari', 'fiery', 'furry', 'faire', 'fairer'] | abjad: ['for', 'free', 'four', 'far', 'fire', 'fair', 'fear', 'fr']
+en wd canonical: ['widow', 'woody', 'wooded', 'wd', 'widowed', 'wedded', 'wowed', 'waded'] | abjad: ['wide', 'wood', 'weed', 'widow', 'wade', 'woody', 'wed', 'wooded']
+en cd canonical: ['cd', 'cdc', 'coded', 'ceded', 'caddy', 'ccd', 'ciudad', 'codec'] | abjad: ['code', 'cd', 'cod', 'cody', 'cdc', 'coded', 'cad', 'cid']
+en shd canonical: ['shade', 'shades', 'shady', 'sheds', 'shaded', 'shoddy', 'shahid', 'shaheed'] | abjad: ['shed', 'shade', 'shades', 'shady', 'sheds', 'shaded', 'shoddy', 'shahid']
+en hl canonical: ['hello', 'holly', 'haley', 'hayley', 'hella', 'healy', 'halle', 'hilly'] | abjad: ['hell', 'holy', 'hall', 'hill', 'hello', 'hole', 'heal', 'hull']
+en wk canonical: ['wk', 'waikiki'] | abjad: ['week', 'wake', 'weak', 'woke', 'wiki', 'wk', 'wok', 'wook']
+en tht canonical: [] | abjad: []
+en wch canonical: [] | abjad: ['wich']
+en wld canonical: ['would', 'wildly', 'walled', 'wilde', 'waldo', 'welded', 'wield', 'willed'] | abjad: ['would', 'wild', 'wildly', 'walled', 'wilde', 'weld', 'waldo', 'welded']
+en btn canonical: ['button', 'beaten', 'baton', 'bitten', 'botany', 'batten', 'beaton', 'butane'] | abjad: ['button', 'beaten', 'baton', 'bitten', 'botany', 'batten', 'beaton', 'butane']
+en stm canonical: ['system', 'systems', 'steam', 'stems', 'steamy', 'saitama', 'stm'] | abjad: ['system', 'systems', 'steam', 'stem', 'stems', 'steamy', 'saitama', 'stm']
+en enrg canonical: ['energy'] | abjad: ['energy']
+en pln canonical: ['plane', 'plain', 'pipeline', 'pauline', 'pollen', 'plainly', 'palin', 'playin'] | abjad: ['plan', 'plane', 'plain', 'pipeline', 'pauline', 'pollen', 'plainly', 'palin']
+en bt canonical: ['beauty', 'betty', 'bt', 'booty', 'beatty', 'bette', 'buyout', 'butte'] | abjad: ['but', 'bit', 'beat', 'bet', 'beauty', 'boat', 'bite', 'bat']
+en rd canonical: ['ready', 'radio', 'reader', 'radar', 'rd', 'rider', 'ryder', 'raided'] | abjad: ['read', 'red', 'ready', 'road', 'radio', 'ride', 'rid', 'reader']
+en dr canonical: ['dr', 'dairy', 'diary', 'dried', 'dread', 'dryer', 'dared', 'dreaded'] | abjad: ['dr', 'door', 'dear', 'dry', 'dare', 'der', 'deer', 'dairy']
+es hl canonical: ['hola', 'hielo', 'hilo', 'huele', 'huella', 'halla', 'hill', 'hall'] | abjad: ['hola', 'hielo', 'hilo', 'huele', 'huella', 'halla', 'hill', 'hall']
+es cn canonical: ['con', 'cinco', 'canción', 'cine', 'conoce', 'ciencia', 'conciencia', 'cocina'] | abjad: ['con', 'cinco', 'canción', 'cine', 'conoce', 'ciencia', 'conciencia', 'cocina']
+es cst canonical: ['costa', 'cuesta', 'costo', 'costos', 'costas', 'coste', 'costó', 'costes'] | abjad: ['costa', 'cuesta', 'costo', 'costos', 'costas', 'coste', 'costó', 'costes']
+es mdc canonical: ['médico', 'médica', 'medico', 'medica', 'medici'] | abjad: ['médico', 'médica', 'medico', 'medica', 'medici']
+es tbj canonical: [] | abjad: []
+es trbj canonical: ['trabajo', 'trabajar', 'trabaja', 'trabajaba', 'trabajó', 'trabaje', 'trabajé', 'trabajará'] | abjad: ['trabajo', 'trabajar', 'trabaja', 'trabajaba', 'trabajó', 'trabaje', 'trabajé', 'trabajará']
+es cm canonical: ['como', 'cómo', 'cama', 'cm', 'come', 'com', 'cima', 'coma'] | abjad: ['como', 'cómo', 'cama', 'cm', 'come', 'com', 'cima', 'coma']
+es pblm canonical: [] | abjad: []
+es prblm canonical: ['problema', 'problemas', 'probablemente', 'problemática', 'problemáticas', 'problemático', 'problem', 'problemáticos'] | abjad: ['problema', 'problemas', 'probablemente', 'problemática', 'problemáticas', 'problemático', 'problem', 'problemáticos']
+es mch canonical: ['mucho', 'mucha', 'muchacho', 'macho', 'muchacha', 'much', 'mecha', 'machu'] | abjad: ['mucho', 'mucha', 'muchacho', 'macho', 'muchacha', 'much', 'mecha', 'machu']
+es nch canonical: ['noche', 'nacho', 'nicho', 'necochea', 'nach'] | abjad: ['noche', 'nacho', 'nicho', 'necochea', 'nach']
+es edc canonical: ['educado', 'educada', 'educa', 'educó'] | abjad: ['educado', 'educada', 'educa', 'educó']
