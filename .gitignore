@@ -1,0 +1,21 @@
+# Google Drive
+.tmp.driveupload/
+.tmp.drivedownload/
+desktop.ini
+*.gdoc
+*.gsheet
+*.gslides
+
+# Windows
+Thumbs.db
+ehthumbs.db
+
+# IDE
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# venv
+.env
+.env.*
+!.env.example
