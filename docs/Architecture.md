@@ -1,529 +1,560 @@
 # QwertyChords — System Architecture Specification
 
-This document defines the technical architecture for **QwertyChords**, a low-latency, hybrid QWERTY-chording input engine supporting modular language profiles (`en`, `es`, and future languages). The system uses a **Hexagonal Architecture (Ports and Adapters)** powered by a **single pure-Rust domain core** that runs **natively inside the Tauri desktop backend** (zero WebView IPC on the keystroke hot path for deterministic `<2 ms` latency) and compiles to **WebAssembly (WASM)** for the zero-install Web Playground—eliminating any duplication of linguistic or state-machine logic.
+> **Canonical Engineering Architecture Baseline**  
+> **Architecture Style:** Hexagonal (Ports & Adapters) · Pure-Rust Domain Core (Native + WASM) · **Two-Track Platform Delivery** (Web/MV3 Extension + Native OS IMEs)  
+> **Authoritative Baseline:** Synthesized from [`docs/reconciliationAudit/final_report.md`](./reconciliationAudit/final_report.md)  
+> **Repository Status:** Specification & stdlib verification phase (`0` lines of production Rust, TypeScript, React, or compiler code exist yet).  
+> **Metric Integrity Rule:** Every quantitative claim is tagged as **`[Empirically Measured]`**, **`[Modeled / Analytical Estimate]`**, or **`[Engineering Target]`**.
 
 ---
 
-## 1. Hexagonal Architecture (UML)
+## 1. Hexagonal Architecture & Two-Track Platform Topology
 
-The Rust domain core sits inside the hexagon with zero UI or operating-system dependencies. All external interactions cross explicitly defined **Input (Driving) Ports** and **Output (Driven) Ports**.
+Rather than relying on global keylogger-style OS hooks (`WH_KEYBOARD_LL` / `CGEventTap` / `evdev`), blind synthetic backspaces, and floating caret-chasing WebViews—which fail on Wayland, risk antivirus/EDR quarantine, break password fields, and corrupt editors—QwertyChords pairs **one pure-Rust domain core** (`packages/engine`, zero UI/OS dependencies) with **two official platform tracks**:
 
-```plantuml
-@startuml
-left to right direction
-skinparam shadowing false
-skinparam linetype ortho
-skinparam packageStyle rectangle
+* **Track A (MVP):** Rust compiled to **WASM** inside the **Web Playground** (`apps/web`) and **Manifest V3 Browser Extension** (`apps/extension`).
+* **Track B (Full Desktop):** Native Rust linked directly into each OS's official **Input Method Editor (IME)** API (`TSF`, `InputMethodKit`, `IBus`/`Fcitx5`), paired with a **Tauri 2.0 Pastel Music Control Center** (`apps/desktop`)—keeping WebView IPC completely off the keystroke hot path.
 
-package "Driving Adapters" as Driving {
-    class WebDomKeyListener <<Driving Adapter>> {
-        +attach(target: HTMLElement)
-        +detach()
-        -onKeyDown(e: KeyboardEvent)
-        -onKeyUp(e: KeyboardEvent)
-        -forwardViaWasm(ev: KeyStroke)
-    }
-    class RustOsKeyHook <<Driving Adapter>> {
-        +startGlobalHook()
-        +suppressRawEvent()
-        +detectActiveApp() : AppIdentityKey
-        -forwardNative(ev: KeyStroke)
-    }
-}
+```mermaid
+flowchart LR
+    subgraph Driving["Driving Adapters (Input)"]
+        A1["Web DOM & MV3 Extension\n(Editable Fields -> WASM)"]
+        A2["Windows TSF IME\n(Native Rust)"]
+        A3["macOS IMKInputController\n(Native Rust)"]
+        A4["Linux IBus / Fcitx5 IME\n(Wayland & X11)"]
+        A5["Tauri 2.0 Control Center\n(Settings & Onboarding IPC)"]
+    end
 
-package "Input Ports" as InPorts {
-    interface IKeyInputPort {
-        +handleKeyDown(stroke: KeyStroke) : void
-        +handleKeyUp(stroke: KeyStroke) : void
-        +onAppFocusChanged(app: AppIdentityKey) : void
-        +onPointerClick() : void
-        +toggleEnabled() : void
-        +updateConfig(cfg: EngineConfig) : void
-        +setLanguageProfile(locale: string) : void
-    }
-}
+    subgraph InPorts["Input Ports"]
+        IP1["IKeyInputPort\n(KeyDown/Up, Focus, Toggle)"]
+        IP2["IConfigControlPort\n(level_cap, Presets, Packs)"]
+    end
 
-package "Domain Core (Rust Hexagon — Native & WASM)" as Core {
-    class QwertyChordsEngine <<Application Facade>> {
-        -config: EngineConfig
-        -enabled: bool
-        +handleKeyDown(stroke: KeyStroke) : void
-        +handleKeyUp(stroke: KeyStroke) : void
-    }
-    class InputStateMachine <<FSM>> {
-        -state: EngineState
-        -activeLayer: ChordL1 | ChordL2
-        -buffer: Vec<KeyStroke>
-        +evaluateOverlap(stroke: KeyStroke) : Transition
-        +classifyArticulation() : Chord | Arpeggio
-    }
-    class AppBufferRegistry <<In-RAM State>> {
-        -buffers: HashMap<AppIdentityKey, AppContextBuffer>
-        +getOrCreate(app: AppIdentityKey) : AppContextBuffer
-        +resetSentenceFlag(app: AppIdentityKey) : void
-    }
-    class MorphoLexicalResolver <<Domain Service>> {
-        +resolveChordL1(exec: Execution, profile: ILanguageProfile) : CandidateSet
-        +resolveChordL2(keys: string) : Option<string>
-        +applyVowelFilter(candidates: Candidate[], vowels: u16) : Candidate[]
-    }
-    interface ILanguageProfile <<Strategy>> {
-        +locale: string
-        +operators: OperatorMap
-        +elidableRules: ElisionRule[]
-        +vowelStrategy: Nuclear | Terminal
-    }
-    class HudProjector <<Domain Service>> {
-        +project(raw: string, candidates: CandidateSet) : HudState
-    }
-}
+    subgraph Core["Domain Core (packages/engine — Pure Rust)"]
+        FAC["QwertyChordsEngine\n(Application Facade)"]
+        P1["P1: KeyHygiene\n(Space↓, DHM, SB-L/R, Watchdog)"]
+        P2["P2: KinematicsFsm\n(Word-Start, Dual-Edge, Pre-Edit)"]
+        P3["P3: ContextResolver\n(u64 Lookup, 3-Gram+POS, Tilde, Waiting Mode)"]
+        SB["ShadowContextBuffer\n(ZeroizeOnDrop Hashed Ring)"]
+        REG["Generated registry.rs\n(from parameters.toml)"]
+        UI_P["StatusBarProjector\n(1-Line Bar / 3-Row Explorer)"]
+    end
 
-package "Output Ports" as OutPorts {
-    interface ITextOutputPort {
-        +emit(cmd: OutputCommand) : void
-    }
-    interface IHudOutputPort {
-        +renderHud(state: HudState) : void
-        +hideHud() : void
-    }
-    interface ILexiconRepository {
-        +lookupExact(skeleton: string) : Option<LexiconEntry>
-        +lookupBitmask(initial: char, mask: u64) : Option<LexiconEntry>
-        +lookupBitmaskUnanchored(mask: u64) : Option<LexiconEntry>
-        +lookupChordL2(chord: string) : Option<string>
-    }
-    interface IUserLexiconRepository {
-        +lookupCustomChordL2(chord: string) : Option<string>
-        +saveCustomEntry(chord: string, phrase: string) : void
-    }
-    interface IConfigRepository {
-        +loadConfig() : EngineConfig
-        +saveConfig(cfg: EngineConfig) : void
-    }
-}
+    subgraph OutPorts["Output Ports"]
+        OP1["IImeCompositionPort\n(Pre-Edit, Commit, Undo)"]
+        OP2["IStatusBarPort\n(Collapsed / Unfolded Tie)"]
+        OP3["ILexiconLmPort\n(fst + Packed Binary Trie)"]
+        OP4["IUserPackPort\n(.jsonl Custom Packs)"]
+        OP5["IConfigPort\n(TOML Settings)"]
+    end
 
-package "Driven Adapters" as Driven {
-    class WebDomTextEmitter <<Driven Adapter>> {
-        +emit(cmd: OutputCommand) : void
-    }
-    class RustOsUnicodeEmitter <<Driven Adapter>> {
-        +emit(cmd: OutputCommand) : void
-        -sendBackspaces(count: usize)
-        -injectUnicode(text: string)
-    }
-    class ReactHudOverlay <<Driven Adapter>> {
-        +renderHud(state: HudState) : void
-        +hideHud() : void
-    }
-    class CompiledLexiconStore <<Driven Adapter>> {
-        -tier1And2Index: HashMap<string, LexiconEntry>
-        -anchoredMaskIndex: HashMap<(char, u64), LexiconEntry>
-        -unanchoredMaskIndex: HashMap<u64, LexiconEntry>
-        -builtInChordL2: HashMap<string, string>
-    }
-    class UserLexiconStore <<Driven Adapter>> {
-        -customChordL2: HashMap<string, string>
-    }
-    class ConfigStore <<Driven Adapter>> {
-        -localStorageOrToml: EngineConfig
-    }
-}
+    subgraph Driven["Driven Adapters (Output)"]
+        D1["Browser DOM / Pre-Edit Emitter\n(NFC Graphemes)"]
+        D2["OS IME Composition Surface\n(TSF / IMK / IBus Atomic Update)"]
+        D3["Control Center UI (packages/ui)\n(Onboarding + 5 Tabs; NO Floating WebView)"]
+        D4["Compiled Lexicon & LM Store\n(50k fst + 3-Gram/POS, 2–15 MB)"]
+        D5["Local .jsonl Pack Store\n(Custom CL2 & Macros)"]
+        D6["TOML Config Store\n(Offline Bundled README)"]
+    end
 
-' Enforce strict left-to-right architectural column order
-Driving -[hidden]right-> InPorts
-InPorts -[hidden]right-> Core
-Core -[hidden]right-> OutPorts
-OutPorts -[hidden]right-> Driven
-
-' Driving Adapters -> Input Ports
-WebDomKeyListener --> IKeyInputPort : normalizes DOM events (WASM)
-RustOsKeyHook --> IKeyInputPort : normalizes OS scan codes (Native)
-
-' Input Ports -> Domain Core
-IKeyInputPort <|.. QwertyChordsEngine
-
-' Internal Domain Core relationships
-QwertyChordsEngine *-- InputStateMachine
-QwertyChordsEngine *-- AppBufferRegistry
-QwertyChordsEngine *-- MorphoLexicalResolver
-QwertyChordsEngine *-- HudProjector
-MorphoLexicalResolver --> ILanguageProfile : applies profile rules
-
-' Domain Core -> Output Ports
-QwertyChordsEngine --> ITextOutputPort : emits INSERT / REPLACE / UNDO
-QwertyChordsEngine --> IHudOutputPort : pushes 3-row HUD state
-QwertyChordsEngine --> IConfigRepository : loads/persists settings
-MorphoLexicalResolver --> ILexiconRepository : O(1) lookup
-MorphoLexicalResolver --> IUserLexiconRepository : custom ChordL2 overrides
-
-' Output Ports -> Driven Adapters
-ITextOutputPort <|.. WebDomTextEmitter
-ITextOutputPort <|.. RustOsUnicodeEmitter
-IHudOutputPort <|.. ReactHudOverlay
-ILexiconRepository <|.. CompiledLexiconStore
-IUserLexiconRepository <|.. UserLexiconStore
-IConfigRepository <|.. ConfigStore
-@enduml
-
+    A1 --> IP1
+    A2 --> IP1
+    A3 --> IP1
+    A4 --> IP1
+    A5 --> IP2
+    IP1 --> FAC
+    IP2 --> FAC
+    FAC --> P1
+    P1 --> P2
+    P2 --> P3
+    FAC --> SB
+    FAC --> REG
+    FAC --> UI_P
+    P3 --> OP3
+    P3 --> OP4
+    FAC --> OP1
+    UI_P --> OP2
+    FAC --> OP5
+    OP1 --> D1
+    OP1 --> D2
+    OP2 --> D3
+    OP3 --> D4
+    OP4 --> D5
+    OP5 --> D6
 ```
 
-### Ports & Adapters Boundary Summary
+### 1.1. Ports & Adapters Boundary Summary
 
-| Architectural Layer | Responsibility | Concrete Implementations |
-| --- | --- | --- |
-| **Driving Adapters (Input)** | Capture physical `KEY_DOWN`/`KEY_UP` scan codes (for operators) + logical layout characters (for letters), enforce OS modifier bypass, track active app identity & global toggle hotkey, and normalize timestamps into `KeyStroke` DTOs. | Browser DOM Listener (`apps/web` $\rightarrow$ WASM), Rust OS Low-Level Hook (`apps/desktop` $\rightarrow$ Native Rust) |
-| **Domain Core (Rust Hexagon)** | Pure Rust engine compiled natively (desktop) and to WASM (web): FSM timing classification, `ChordL1`/`ChordL2` routing, in-RAM per-app rolling buffers, 64-bit morpho-lexical resolution, capitalization, and 3-row HUD projection. | `qwertychords-engine` (`packages/engine`) |
-| **Driven Adapters (Output)** | Inject Unicode strings, execute synthetic backspaces for Carousel replacements and Chord Undo, render the caret-following 3-row HUD, load compiled lexicons (compact 5k–10k web / full desktop), and persist user config & custom `ChordL2` dictionaries. | DOM Textarea Injector, Rust Unicode Emitter, Shared React HUD (`packages/ui`), Compact/Full Lexicon Store, User Lexicon Store, Config Store |
+| Architectural Layer | Responsibility | Planned Implementations |
+| :--- | :--- | :--- |
+| **Driving Adapters (Input)** | Capture physical scan codes, logical characters, microsecond timestamps, OS input-language locale, and editable/password focus state; filter injected events. | `apps/web` DOM listener, `apps/extension` MV3 content script, Windows `TSF`, macOS `IMKInputController`, Linux `IBus`/`Fcitx5`, Tauri Control Center IPC |
+| **Domain Core (Pure Rust)** | Zero UI/OS deps; compiles natively and to WASM. Executes `P1 → P2 → P3`, `level_cap` pass-through isolation, `u64` encoding/lookup, `ZeroizeOnDrop` `SB`, and `LiveSurfaceState` / 3-row explorer projection. | `packages/engine` (`qwertychords-engine`) |
+| **Driven Adapters (Output)** | Atomic IME pre-edit composition updates, NFC grapheme commits/undo, caret-native candidate strip (via Native OS IMEs on desktop), memory-mapped `fst`/trie lexicon + LM lookup, `.jsonl` custom pack I/O, and `TOML` settings. | DOM emitter, `TSF`/`IMK`/`IBus` composition surfaces, `packages/ui` (see [`docs/UI.md`](./UI.md)), `fst` + binary trie store, `.jsonl` pack manager, `TOML` config store |
+
+### 1.2. Two-Track Platform & OS IME Comparison
+
+| Platform Track | Surface / API | Architectural Guarantees Delivered Automatically | Known Scope Caveat |
+| :--- | :--- | :--- | :--- |
+| **Track A — Web Playground** | `apps/web` (Vite + React + WASM) | Zero-install onboarding (`P25/P50/P90`), `2KRO`/Hz matrix probe, Delta Drills, 3-row explorer. | Browser sandbox only. |
+| **Track A — Browser Extension** | `apps/extension` (Manifest V3 + WASM) | Zero system permissions; activates **only** inside `<input type="text">`, `<textarea>`, `[contenteditable="true"]` (never `password`, `one-time-code`, `cc-*`); per-URL allow/blocklist (`mail.google.com`, `github.com`, `x.com`, `youtube.com`). | **Google Docs canvas caveat:** `docs.google.com` uses a custom canvas + hidden iframe target rather than standard `[contenteditable]`, requiring a dedicated Docs iframe/`beforeinput` bridge or deferral to Track B Native OS IMEs. |
+| **Track B — Windows 10/11** | **Text Services Framework (`TSF`)** | Native caret tracking across Chrome/VS Code/Office/Terminals, atomic inline composition (zero synthetic backspaces), UAC safety, **zero keylogger/EDR flags**. | Requires Track B installer + signing. |
+| **Track B — macOS** | **`InputMethodKit` (`IMKInputController`)** | Native caret-following candidate window, inline pre-edit, automatic `Secure Input` password bypass, zero Accessibility/Input Monitoring popups. | Must keep `Left Cmd` 100% OS-native (`SB-L = Left Option`, `SB-R = Right Cmd`). |
+| **Track B — Linux (Wayland & X11)** | **`IBus`** *(or **`Fcitx5`**)* | Native Wayland compositor caret placement, zero root privileges, Electron/GTK/Qt/terminal support. | Must respect XKB level-3 `AltGr` keys on `es/latam/de/fr`. |
+| **Control Center (Desktop)** | **Tauri 2.0** (`apps/desktop`) | Pastel music-inspired light/dark shell (`Onboarding` + 5 tabs: `Playground`, `General`, `ChordsL1`, `ChordsL2`, `Preferences`), right slide-over offline `README.md` drawer, `.jsonl` pack manager. | **`NO_FLOATING_WEBVIEW`:** Zero hot-path IPC; never renders live desktop typing overlays. |
 
 ---
 
-## 2. Core Architectural Components
+## 2. Core Engine Pipeline (`P1 → P2 → P3`), Safety & Coexistence
 
-### 2.1. Input Adapters (OS Hook & Web Listener)
+### 2.1. Input Hygiene, Virtual 3-Split Mapping & Coexistence
 
-Captures raw `KEY_DOWN` and `KEY_UP` events before they reach the active editor:
+* **Immediate OS Modifier Bypass:** Combinations involving `Ctrl`, `Win`/`Super`, macOS `Left Cmd`, or `Alt+Tab`/`Alt+F4`/`Alt+Arrows` pass through with zero buffering.
+* **OS-Safe Virtual 3-Split (`SB-L` / `SB-C` / `SB-R`) Bindings:**
+  * **Windows / Linux (US & non-`AltGr`):** `SB-L = Left Alt` (`VK_NONAME`/`0xFF` suppresses Windows menu-bar focus hijacking) · `SB-C = Space` · `SB-R = Right Alt`.
+  * **macOS:** **`SB-L = Left Option`** · `SB-C = Space` · **`SB-R = Right Cmd`** (leaves **`Left Cmd`** 100% OS-native!).
+  * **JIS Keyboards:** `Muhenkan` / `Space` / `Henkan`.
+  * **Physical Split-3 Spacebar (`L1` Onboarding or `L12`):** Maps 1-to-1 onto QMK/VIA 3-switch split-spacebars (`2.25u + 1.25u + 2.75u`). Existing Split-3 owners can enable this at `L1` Onboarding to avoid any later `~1.5u` thumb-reach shift.
+* **International `AltGr` Shield (`[Empirically Measured]`, [`test_ergonomics_qwerty.py`](./reconciliationAudit/tests/test_ergonomics_qwerty.py)):**
+  * Linux XKB (`/usr/share/X11/xkb/symbols/`) assigns level-3 `AltGr` symbols to **`26/26` letter keys** on `es(basic)`, `latam(basic)`, `de(basic)`, and `fr(basic)` (including `q→at`, `e→EuroSign`), vs. `0/26` on `us(basic)`.
+  * Windows hand-encoded maps show `0/24` top EN/ES `2`-char words use `q`, whereas ES has `3/24` `e`-initial `2`-char words (`el, en, es`) colliding with `ISO-ES` `AltGr+E → €`.
+  * **Contract:** On `AltGr` layouts, `SB-R` defaults to **`Right Ctrl` or `Menu`**. If a user explicitly binds `SB-R = AltGr`, the engine excludes `Q` and `E` from `SB-R+1` (routing `el/en/es` to `QQ`/`SB-L`), preserves `100%` native `AltGr + number/punctuation`, and exposes per-letter pass-through toggles.
+* **Role-Based Non-Dead Punctuation Presets (`R-Op1–4`, `L8+`):** Legacy fixed US scan codes passed only **`1/6`** layouts (`ISO-ES`, `LATAM`, `AZERTY`, `QWERTZ`, and `Dvorak` collided with letters/dead keys). Reconciled role-based presets pass **`6/6`** with zero letter, dead-key, `,`, or `.` conflicts (`[Empirically Measured]`, hand-encoded maps):
+  * `US-ANSI`: `[; ' [ ]]` · `ISO-ES`: `[+ - ' ¡]` · `LATAM`: `[+ { } -]` · `AZERTY`: `` `[) = $ *]` `` · `QWERTZ`: `[+ # - <]` *(XKB `de(basic)` exposes only `3` right-hand candidates `[+ # -]`; `<` sits on the left-hand ISO `<LSGT>` key unless rebound)* · `Dvorak`: `[- = / \]`.
+  * CI fails if any preset maps to a letter, dead key, `,`, or `.`. **`´`** is never bound to `R-Op1–4` (`´ + vowel` remains native in `QQ`; `´ + chord` sets `Bit 45`).
+* **Permanent `level_cap` Isolation & Monotonic Superset Invariants:** At `level_cap = N`, all keys assigned strictly to levels `> N` bypass interception completely. Exception: at `L3+` (persisting through `L8–L14` alongside `R-Op1–4` direct picks), `Tab`/`Shift+Tab` is intercepted **only while the low-confidence status bar is unfolded** (without flushing `SB`) and yields automatically whenever an IDE/browser autocomplete popup is open. Every progression step satisfies **`Level N ⊂ Level N+1`**: no learned `QQ` word, `CL1` stem, `Tab` tie-breaker, or `CL2` chord is invalidated by advancing.
+* **Global OFF Purity:** When `QC` is toggled OFF, `Space` (`SB-C`) experiences **`0` interception** (`100%` pass-through). Users who want macros while `QC` is off can opt into a separate *"Macros-Only (`SB-L + 3`)"* toggle (`macrosOnlySbl`).
+* **Coexistence Controls:**
+  * **Default Process & URL Blocklists:** Excludes terminals, game executables, remote desktop viewers, and bare-key web apps (`mail.google.com`, `github.com`, `x.com`, `youtube.com`).
+  * **Modal Editor Safe Mode (Vim / Helix / evil-mode):** Pressing `Esc` auto-pauses `QC` until an insert-mode trigger (`i`, `a`, `o`) or toggle hotkey re-arms it.
+  * **Grammarly / Autocorrect Coexistence:** Offers a *"Suggestion-Only"* compatibility mode; native IMEs handle CJK coexistence, screen readers (NVDA/VoiceOver), and atomic `Ctrl+Z` undo grouping automatically.
+  * **Bilingual Profile Sync:** MVP binds the active `QC` locale (`en`/`es`) directly to the **OS keyboard input language toggle** (`Win+Space` / `Ctrl+Space`, switching in `< 50 ms` `[Engineering Target]`). Simultaneous blended `en+es` code-switching is scoped to Phase 3 / P2.
 
-* **Immediate OS Modifier Bypass:** Combinations involving `Ctrl`, `Alt`, `Win`, or `Cmd` bypass the engine with no buffering so system shortcuts (`Ctrl+C`, `Alt+Tab`) remain intact.
-* **Physical Scan Codes vs. Layout-Aware Letters:** Morphological operators (`Caps Lock`, `;`/`Ñ`, `'`, `,`, `.`) are bound to **physical scan codes** so finger ergonomics remain identical across ANSI, ISO-ES, and LATAM keyboards, while root letters remain layout-aware logical characters.
-* **Event Suppression & `Caps Lock` Dual Behavior:** On the native desktop adapter (Tauri + Rust), raw keystrokes are suppressed while the FSM buffers an active chord, preventing fragmented characters from flashing on screen. `Caps Lock` behaves normally during sequential **QWERTY** typing, and is intercepted only when overlapped inside **`ChordL1`** as the English prefix operator (keeping the OS Caps Lock LED off; remappable to `Tab` in browsers).
-* **Desktop Safety Controls & App Identity:** Exposes a user-configurable **global toggle shortcut** to activate or deactivate QwertyChords anytime, an **application exclusion list / blocklist** (password managers, games, remote desktop/VM viewers), and stable **active-application identity tracking** (process/executable name or bundle/process ID, e.g., `chrome.exe`, `Code.exe`, `Notion.exe`, `slack.exe`, plus optional sub-context/window handle).
+### 2.2. Temporal & Contextual State Machine (`P1 → P2 → P3`)
 
-### 2.2. Temporal Input State Machine (FSM)
+The legacy `SPACE_PENDING` (`150 ms` `Space`-hold) state, scalar `25 ms` overlap timer, raw-consonant fallback, and global unanchored `u64` fallback are **retired**.
 
-Distinguishes standard sequential **QWERTY** typing from **`ChordL1`** Word Chords, **`ChordL2`** Spacebar Phrases/Abbreviations, and post-release Spacebar Carousel cycling using configurable timing thresholds (`overlapThresholdMs`, `chordWindowMs`, `spaceHoldThresholdMs`, and `carouselTimeoutMs`):
-
-```plantuml
-@startuml
-top to bottom direction
-skinparam shadowing false
-
-[*] -down-> NORMAL_QWERTY
-
-NORMAL_QWERTY -down-> CAPTURING_L1 : Key overlap >= overlapThresholdMs\n(Key1 != Space; Shift allowed start or end)
-NORMAL_QWERTY -right-> SPACE_PENDING : KeyDown(Space) as Key1
-
-SPACE_PENDING -left-> NORMAL_QWERTY : KeyUp(Space) alone OR\n1-key overlap < 150 ms
-SPACE_PENDING -down-> CAPTURING_L2 : Hold Space + >=2 keys OR\nhold >= 150 ms
-
-CAPTURING_L1 -down-> EVALUATING_L1 : All keys lifted (Legato) OR\nKey1 lifted (Anchor)
-EVALUATING_L1 -down-> CAROUSEL_ACTIVE : Multi-candidate Row 1 match emitted\n(starts carouselTimeoutMs timer)
-EVALUATING_L1 -right-> COOLDOWN : Single-candidate match emitted\nOR Zero-match fallback (raw keys)
-
-CAPTURING_L2 -down-> EVALUATING_L2 : All keys lifted
-EVALUATING_L2 -down-> COOLDOWN : Phrase / abbr. / snippet emitted\nOR Zero-match fallback (Space + raw keys)
-
-CAROUSEL_ACTIVE --> CAROUSEL_ACTIVE : Tap Space alone within timeout\n(Cycle Row 1 Zipf candidate)
-CAROUSEL_ACTIVE -right-> SPACE_PENDING : Hold Space first + chord keys\n(Commit ChordL1 + start ChordL2)
-CAROUSEL_ACTIVE -left-> NORMAL_QWERTY : Carousel timeout expired OR\nAny letter / punctuation / Enter (Commit)
-
-COOLDOWN -up-> NORMAL_QWERTY : pressed_keys == 0
-@enduml
-
+```mermaid
+flowchart TD
+    EV["Normalized KeyStroke\n(scan code, char, timestamp_us)"] --> G{"QC ON & Editable?\nNot Password / Injected / Blocklist"}
+    G -->|"No"| NAT["NATIVE_BYPASS"]
+    G -->|"Yes"| P1["P1: KeyHygiene\nEdge-trigger Space↓ · Snapshot DHM\n4000 ms stuck-key watchdog"]
+    P1 --> T{"SB-L or SB-R Held?"}
+    T -->|"Yes"| CL2["CL2_CAPTURE\n(SB-L+1/2/3, SB-R+1/2, or solo undo tap)"]
+    T -->|"No"| P2{"P2: Word-Start & Dual-Edge\nClean buffer & DHM == 0?\nΔt_down ≤ onset_cap · Ratio ≥ 0.65\nΔt_up ≤ 36+0.5·poll · K3↓ ≤ K1↑"}
+    P2 -->|"No"| QQ["QQ_PASSTHROUGH\n(0 ms visual lag)"]
+    P2 -->|"Yes"| LK{"Active 4+ Lexicon?\n(|t(K1)-t(K2)| < 12 ms unions K1/K2)"}
+    LK -->|"0 Matches"| WM["WAITING_MODE\n(Hold raw keys in IME pre-edit;\nadd vowel, refine, or Esc -> QQ)"]
+    LK -->|"1..n Matches"| P3["P3: Forward 3-Gram + POS LM\nPre-chord ´ · Syntactic tilde\nIW < P10 rollback · NFC output"]
+    P3 --> PE["PRE_EDIT_ACTIVE\n(1-line bar collapsed unless tie)"]
 ```
 
-* **`NORMAL_QWERTY`:** Sequential typing where keystrokes overlap less than `overlapThresholdMs` (default `25 ms`, calibratable in the Web Playground with an overlap-ratio guard for >80 WPM typists) emits characters 1-to-1. Users naturally fall back to **QWERTY** for single characters (`Space`, `,`, `.`, `?`).
-* **`CAPTURING_L1` (`ChordL1` — Word Layer):** Activated when two or more non-Space keys overlap by at least `overlapThresholdMs`. Classifies articulation automatically:
-  * **Pure Chord (`Δt` between Key 1 and Key 2 under `20 ms`):** Simultaneous strike on NKRO hardware; tries `(initialChar, u64)` first and falls back to an **unanchored `u64` bitmask** if simultaneous matrix scanning reports keys out of order.
-  * **Arpeggio (`Δt` at least `20 ms`):** Sequential roll strictly preserving Key 1 (Bass Note) as the initial letter (`rd` $\rightarrow$ *read* vs. `dr` $\rightarrow$ *dear*). Supports **Consecutive Legato** (`LEGATO_CONSECUTIVE`, resolves when `pressed_keys == 0`) and **Sustained Anchor** (`ANCHOR_HOLD`, resolves when Key 1 is lifted).
-  * **Chordal `Shift`:** `Bass + Chord + Shift` capitalizes Option 1; `Shift` is supported both at the **end** (recommended for a clean bass note) and at the **start** of chords or arpeggios.
-* **Zero-Match Fallback:** If `EVALUATING_L1` or `EVALUATING_L2` matches zero dictionary entries, the FSM gracefully emits the raw buffered characters in keydown order and transitions to `COOLDOWN` so no keystrokes are lost.
-* **`SPACE_PENDING` & `CAPTURING_L2` (`ChordL2` — Phrases, Abbreviations & Custom):** Requires holding **`Space` first (mandatory)** with 2 to 4 keys (`< 150 ms` single-letter overlap passes through as normal typing). `ChordL2` is single-resolution with **no Spacebar Carousel** (conflicting chords like `IDK` vs. `DIK` are avoided by retaining only the highest-usage entry).
-* **`CAROUSEL_ACTIVE` (Post-Release Sustain with Timeout):** Entered after a `ChordL1` chord is released and emits a word with multiple Row 1 matches. Tapping `Space` alone within **`carouselTimeoutMs`** dispatches a `REPLACE` command cycling Row 1 candidates in place; once the waiting limit expires—or when another key is typed—the active word commits cleanly. Holding `Space` first with chord keys commits `ChordL1`, inserts a space, and enters `ChordL2`.
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE_QQ
+    IDLE_QQ --> PRE_EDIT_ACTIVE : P2 candidate chord (echo K1/K2 at 0 ms)
+    IDLE_QQ --> CL2_CAPTURE : SB-L↓ or SB-R↓ (L5+)
+    IDLE_QQ --> ESCAPED_QQ : One-Shot Toggle / Modal Esc
+    ESCAPED_QQ --> IDLE_QQ : Space↓ (if AR=true) / Insert trigger / Toggle
 
-### 2.3. Morpho-Lexical & Disambiguation Engine
+    CL2_CAPTURE --> IDLE_QQ : Solo SB-L tap (Whole-Chord Undo) or CL2 Commit
+    PRE_EDIT_ACTIVE --> WAITING_MODE : Active 4+ lexicon returns 0 matches
+    WAITING_MODE --> PRE_EDIT_ACTIVE : Vowel / refinement matches lexicon
+    WAITING_MODE --> IDLE_QQ : Esc (drop to QQ) or 4000 ms watchdog
 
-Resolves executions against the active **`ILanguageProfile`** using a strictly orthographic **Two-Tier** pipeline (no phonetic misspelling guesswork):
+    PRE_EDIT_ACTIVE --> TIE_UNFOLDED : P3 confidence < threshold
+    PRE_EDIT_ACTIVE --> IDLE_QQ : Space↓ (commit + space) / Punct (LSA snap)
+    TIE_UNFOLDED --> TIE_UNFOLDED : Tab/Shift+Tab (L3+, no IDE popup)
+    TIE_UNFOLDED --> IDLE_QQ : R-Op1–4 pick (L8+) / Space↓ (commit active + space)
+```
 
-* **Tier 1 (Canonical Orthographic Skeleton):** Exact initial letter + normative consonants (plus full-letter chords for short 3–4 letter English monosyllables like `cat`, `boat`, `and`).
-* **Tier 2 (Ergonomic Reduction, Aliases & Morphological Operators):** Valid Law 4 sonorant/clutter elisions above the 3-key safety floor (applying the **Universal Rightmost-Elision Rule** across all languages), dual non-initial English `Y` aliases (supporting both with-`y` and without-`y` without cluttering the HUD), and language-specific morphological operators:
-  * **English (`en`):** `Caps Lock` (or `Tab`) prefix + right-hand punctuation (`;`, `'`, `,`, `.`) + dedicated compound participle `,n`.
-  * **Spanish (`es`):** Low-frequency letters (`W`, `K`, non-initial `H`) + right-hand punctuation (`,`, `.`, `Ñ`/`;`) + dedicated compound `,d` / `.n` flags + automatic Unicode diacritics.
-* **Dynamic Vowel Filtering:** When vowel bits (Bits 32–47) are present inside a chord, the engine filters the retrieved candidate bucket in memory without bloating the static dictionary (prioritizing nuclear/silent-`e` vowels in `en` and terminal/inflectional vowels in `es`, emitting the highest-frequency word and flagging secondary vowel collisions for the Spacebar Carousel).
-* **`ChordL2` Resolver:** Matches `Space`-first chords against built-in language phrase packs (`Space + ihv` $\rightarrow$ `"I have"`, `Space + dla` $\rightarrow$ `"de la"`), common abbreviations (`Space + brb` $\rightarrow$ `"BRB"`, `Space + omg` $\rightarrow$ `"OMG"`, `Space + imo` $\rightarrow$ `"IMO"`, `Space + tbh` $\rightarrow$ `"TBH"`, `Space + idk` $\rightarrow$ `"IDK"`), and user-defined custom snippets via **`IUserLexiconRepository`** (user overrides take highest precedence).
+#### Dual-Edge Impulse Rules & Polling Presets
 
-### 2.4. Pedagogical HUD Projector
+`P2` evaluates `CL1` strictly at a clean word start (`DHM == 0`) with:
+* `Δt_down ≤ onset_cap(profile, poll_ms)` (base calibrated from personal `P25/P50/P90` onboarding + background EWMA drift)
+* `shared_hold_ratio ≥ 0.65`
+* `Δt_up ≤ 36 ms + 0.5 · poll_ms`
+* **Whole-Word Release Coherence:** rejects any stroke where `K3↓ > K1↑`
 
-Computes an immutable `HudState` payload whenever a **`ChordL1`** execution returns multiple candidates. The overlay **follows the active text caret by default** and supports user-configured repositioning, custom opacity, or deactivation via `IConfigRepository`:
+| Polling Preset | Hardware Regime | Half-Poll Margin | `onset_cap` Range | Notes |
+| :--- | :--- | :---: | :---: | :--- |
+| **`Ultra-Fast`** | `1000 Hz` wired mechanical | `~0.5 ms` | `22.0–28.0 ms` | Lowest quantization noise; Act II `T2` recommended. |
+| **`Fast`** | `125 Hz` standard USB laptop/wired | `+4.0 ms` | `26.0–32.0 ms` | Clean `100%` modeled chord recall. |
+| **`Standard`** | `~67 Hz` Bluetooth low-profile | `+7.5 ms` | `29.5–35.5 ms` | **`> 110 WPM` BT caveat:** auto-widen to `~36 ms` (see below). |
 
-* **Row 1 — Exact Orthographic (High Frequency — Carousel Active):** Slot 0 renders in **Tone 1 (Bold/Intense)** as the active word; remaining Row 1 slots render in **Tone 2 (Italic)** with direct disambiguating shortcuts underneath (`bta`, `dvlp;`, `mdca`). **Only Row 1 candidates participate in the fast Spacebar Carousel cycle.**
-* **Row 2 — Exact Orthographic (Lower Frequency):** Valid lower-frequency matches respecting the same initial letter, rendered in **Tone 3 (Dimmed ~50% opacity)** with direct shortcuts underneath.
-* **Row 3 — Permuted / Neighboring Matches (Visual Discovery Only):** Rendered in an even dimmer tone or separated by a subtle divider line, showing words that share the same consonant set under a *different* initial letter (e.g., *comadre* `cmd`, *cómoda* `cmda` when striking `mdc` for *médico*) along with their correct chord underneath. Purely visual—never enters the Spacebar Carousel.
+**Synthetic Kinematic Rollover Verification — `[Modeled / Analytical Estimate]`** ([`test_kinematics_rollover.py`](./reconciliationAudit/tests/test_kinematics_rollover.py), `seed=42`, IKI-driven `4,000` `QQ` words + `2,000` chords/profile, `18%` active `4+` bigram density):
 
-### 2.5. Output Adapters & Lightweight In-RAM Per-App Buffer
+| Profile | Polling Regime | Onset Cap | `D1` (Old `25 ms`) | `D3` (Gate+`55 ms`) | `D4` (`P1+P2`) | `D5` (`+Lex`) | `D4/D5` Recall |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `60 WPM` | `1000 Hz` | `28.0 ms` | `9.90%` | `0.22%` | **`0.00%`** | **`0.00%`** | `100.00%` |
+| `60 WPM` | `~67 Hz` (BT) | `35.5 ms` | — | — | **`0.00%`** | **`0.00%`** | `99.90%` |
+| `90 WPM` | `1000 Hz` | `25.0 ms` | `38.65%` | `1.95%` | **`0.00%`** | **`0.00%`** | `100.00%` |
+| `90 WPM` | `125 Hz` (USB) | `29.0 ms` | — | — | **`0.00%`** | **`0.00%`** | `100.00%` |
+| `90 WPM` | `~67 Hz` (BT) | `32.5 ms` | — | — | **`0.07%`** | **`0.00%`** | `99.90%` |
+| `120 WPM` | `1000 Hz` | `22.0 ms` | `57.65%` | `3.23%` | **`0.10%`** | **`0.00%`** | `100.00%` |
+| `120 WPM` | `125 Hz` (USB) | `26.0 ms` | — | — | **`0.20%`** | **`0.03%`** | `100.00%` |
+| `120 WPM` | `~67 Hz` (BT) | `29.5 ms` | — | — | **`0.18%`** | **`0.03%`** | **`74.25%`** |
 
-Translates `OutputCommand` payloads (`INSERT`, `REPLACE`, `UNDO_LAST_CHORD`, `PASS_THROUGH`) into concrete text mutations backed by a **parallel per-application buffer held strictly in RAM** (lightweight, volatile, never persisted to disk):
+> **Tuning & Bluetooth Disclosure:** An initial simulation run (`38/34/30 ms`, ratio `≥ 0.60`, generator clamp artifact) yielded `0.20% / 3.50% / 12.95%` `D4` FP at `60/90/120 WPM`, failing a `1%` threshold. After switching to IKI-driven timing and the tighter tuned gate above, modeled `D5` FP sits at `0.00%–0.03%`, **except** `120 WPM` on `~67 Hz` BT (`15 ms` bins) drops chord recall to **`74.25%`**. Fast BT typists (`> 110 WPM`) therefore widen `onset_cap` to `~36 ms` (protected by `D5` lexicon + `P3` `IW` rollback), and real-typist trials (`< 0.5%` FP) serve as the Phase 1 exit gate.
 
-* **Unicode Text Injection:** Desktop adapters emit resolved strings via OS **Unicode injection** (not raw virtual keycodes), guaranteeing reliable output for automatic Spanish diacritics (*educación*, *rápidamente*, *comió*) and symbols across layouts.
-* **Application Identity Key:** Instead of volatile window titles (which change constantly across browser tabs, files, or chats), each buffer is keyed by a stable process/app identifier—executable name or bundle/process ID (e.g., `chrome.exe`, `Code.exe`, `Notion.exe`, `slack.exe`)—with optional sub-context/window handle granularity.
-* **Per-App State Struct (`AppContextBuffer`):** Each active app owns a lightweight in-RAM struct containing:
-  * A bounded ring buffer of recent emitted tokens/characters.
-  * `sentence_start_pending: bool` (set when a token ends with `.`, `?`, or `!` followed by `Space`/`Enter`; reset on `Backspace` or pointer click so auto-capitalization never misfires).
-  * Last emitted token metadata (`lastTokenLength`, `activeCandidates`, `carouselIndex`, `rawKeys`) for accurate Spacebar Carousel `REPLACE` and immediate `Backspace` **Chord-Level Undo**.
-* **Capabilities Unlocked:**
-  * **Zero Cross-App Context Bleed:** Typing `"Hello."` in a chat window and switching to a document never leaks sentence-start or carousel state across apps, while returning to the chat preserves its exact context.
-  * **Per-App Language Profile & Mode Defaults:** Automatically switches locale or mode per application (e.g., `en` in technical/work tools, `es` in personal chats, or `strictMode` inside practice contexts).
-  * **App-Aware Smart Spacing & Punctuation:** Enables smart spacing and retroactive space removal before closing punctuation (`.`, `,`, `?`, `!`, `)`) in prose/chat apps while applying minimal/rawer injection in code editors, terminals, and IDEs.
-  * **Smarter Carousel, Undo & Blocklist:** Keeps `REPLACE` backspace counts and Chord-Level Undo accurate even after brief window switches, and enforces the app blocklist (password managers, games, remote desktop/VM viewers).
-  * **Intrinsic Proper Nouns & Auto-Capitalization:** Combines `sentence_start_pending` with lexicon flags for intrinsic proper nouns/acronyms (`I`, `I'm`, `I've`, `Monday`–`Sunday`, `January`–`December`, `NASA`, `SQL`, `API`, `España`, `México`), keeping lowercase variants reachable via the Spacebar Carousel when dual-case pairs exist (`may`/`May`, `mark`/`Mark`).
+#### `P3` Forward-Only Context, Waiting Mode & Unicode Hygiene
+
+* **`< 12 ms` Simultaneous Jitter Union:** When `|t(K1) - t(K2)| < 12 ms`, union `(K1, mask)` and `(K2, mask)` candidates ranked by `P3`. When `Δt ≥ 12 ms`, strictly honor `K1`.
+* **Pruned Statistical 3-Gram + POS LM:** Developer target budget **`2–15 MB` RAM, `< 0.5 ms` CPU** (`[Engineering Target]`, unbenchmarked), restricted to **forward context (`w_{i-2}, w_{i-1} → w_i`)** inside uncommitted pre-edit. Retroactive `N-1` rewriting of committed words is **disabled by default**.
+* **Zero-Match Waiting Mode:** Unmatched chords remain in IME pre-edit (never emitting raw consonant garbage) until the user refines/adds a vowel or presses `Esc` to drop to `QQ`.
+* **Unicode `NFC` + Extended Grapheme Clusters:** Output strings normalize to Unicode **`NFC`**, and `deleteCount` (in non-IME fallback/undo) is computed in extended grapheme clusters via `unicode-segmentation` so combining marks and emoji never desync.
+
+### 2.3. Privacy-Hardened Stateless Shadow Context Buffer (`SB`)
+
+* **No Plaintext History in RAM:** `SB` stores a bounded ring buffer of **`~6` hashed word IDs + lengths + timestamps + `IW` gaps + `LSA` flag**, plus at most **one raw pre-rewrite Undo token** (active only for immediate `SB-L` tap / `Ctrl+Z` revert, cleared on commit/flush). Implements **`ZeroizeOnDrop`** to scrub memory on teardown.
+* **Mandatory Auto-Flush Triggers:** Foreground `HWND`/focus change, any mouse click, navigation/edit keys (`Arrow`, `Home`, `End`, `PgUp`, `PgDn`, `Esc`, `Enter`), `Tab` *(when the status bar is collapsed; cycling while unfolded does **not** flush `SB`)*, `Ctrl+V/T/L/Tab`, ignored processes, or password fields.
+* **Cross-OS Password Detection:** Checks `UIA_IsPasswordPropertyId` (`IsPassword = true` on Windows), `AXSecureTextField` (macOS), and `ATK_ROLE_PASSWORD_TEXT` (Linux), plus `<input type="password">`, `autocomplete="one-time-code"`, and `cc-*` in Track A.
+* **Zero Network Traffic & Local-Only Stats:** Startup generates **`0` outbound packets**. `README.md` is bundled offline at build time, with an explicit manual *"Check for Docs Update"* button in `Preferences`. Optional quality diagnostics (`Top-1 %`, `FP %`, never typed text) are strictly **opt-in and local-only**.
+
+### 2.4. Shared Pastel Music UI (`packages/ui` — see [`docs/UI.md`](./UI.md))
+
+* **Aesthetic:** Sober pastel piano/accordion palette—**Light mode** (soft shadows) and **Dark mode** (soft radiance), zero harsh contrast, zero interior gradients.
+* **Control Center Shell:** 2-column responsive shell + persistent top header (`LevelCapSelector`, `OSLanguageBadge`, `HelpDrawerTrigger`) + collapsed **right slide-over drawer** (offline build-time bundled `README.md`). Left sidebar holds `[MasterToggleSwitch, CustomizableGlobalHotkey, MacrosOnlySBLToggle]` and routes **`Onboarding`**, **`Playground`**, **`General`**, **`ChordsL1`**, **`ChordsL2`**, and **`Preferences`** (progressive-disclosure dimming where `unlock_level > level_cap`). `Playground` includes `CarouselStatusBar`, `TypingZone`, `ModeSwitcher` (`QwertyChords` / `Quick Tutorial / Level Drills` / `Test Your Keyboard`), and `UnifiedKeyboardPreview` (with toggleable translucent `HandsPreview` overlay).
+* **Live Typing Surface (`NO_FLOATING_WEBVIEW`):** On desktop, live inline pre-edit (`SUBTLE_SOLID` high-confidence / `AMBER_DOTTED` low-confidence `P3` margin) and the collapsed 1-line candidate strip delegate strictly to Native OS IMEs (`TSF`, `IMK`, `IBus`/`Fcitx5`)—never a floating Tauri WebView.
 
 ---
 
-## 3. Data Structures, 64-Bit Bitmasks & Lexicon Schema
+## 3. Verified 64-Bit (`u64`) Bitmask Contract, Parameter Registry & Hybrid Storage
 
-To achieve single-cycle, average $O(1)$ lookup latency inside the native **Rust** core (and its **WASM** compilation target) using native unsigned 64-bit integers (`u64`—completely avoiding JavaScript's signed Bit-31 pitfall), the lexicon uses a **three-level lookup strategy**:
+### 3.1. Single-Register `u64` Partition (`Bits 0–63`, Zero Overlap)
 
-1. **Ordered Skeleton Hash Map (`String -> LexiconEntry`):** Primary index for Arpeggio mode (`Δt >= 20 ms`), preserving exact key order (`Key 1` = Bass Note + consonants + operators).
-2. **Initial-Anchored 64-Bit Bitmask Index (`(char, u64) -> LexiconEntry`):** Primary unordered index for Pure Chord mode (`Δt < 20 ms`), anchoring on the first **root** letter (`initialChar`) while tolerating out-of-order nuance keys.
-3. **Unanchored 64-Bit Bitmask Index (`u64 -> LexiconEntry`):** Fallback index for Pure Chord mode whenever simultaneous NKRO matrix scanning reports a nuance key 1 ms before the initial letter (e.g., `d-e-c` instead of `e-d-c`). Strict initial anchoring remains enforced for Arpeggio mode.
+A native Rust unsigned 64-bit integer (`u64`) avoids JavaScript's signed Bit-31 pitfall and partitions bits `0..=63` exhaustively with zero overlap:
 
-### 64-Bit Chord Bitmask Allocation (`u64`)
+| Bit Range | Width | Field | Encoding Contract |
+| :---: | :---: | :--- | :--- |
+| **`0–7`** | `8` bits | `K1` Initial Anchor ID | `0` = unanchored · `1..=26` = `a..z` · `27` = `ñ` · `28..=31` = reserved extended graphemes |
+| **`8–34`** | `27` bits | Unordered Root Body Set | `Bits 8..=33` = `a..z` · `Bit 34` = `ñ` (pure letter — zero operator collision) |
+| **`35–39`** | `5` bits | Nuclear / First Non-Initial Vowel | `a, e, i, o, u` (EN monosyllable normalization maps `bat` & `bta` identically) |
+| **`40–44`** | `5` bits | Terminal Vowel | `a, e, i, o, u` (ES gender/inflection & EN silent-`e`; `0` = wildcard on queries) |
+| **`45–47`** | `3` bits | Diacritic & Case Flags | `Bit 45` = Pre-chord Acute (`´`) · `Bit 46` = `TitleCase` (`Shift`) · `Bit 47` = `ALL_CAPS` |
+| **`48–51`** | `4` bits | Unified `R-Op1..R-Op4` | `48` Plural (`-s/-es`) · `49` Prog (`-ing/-ando/-iendo`) · `50` Past (`-ed/-ó/-ado/-ido`) · `51` Nom (`-tion/-ment/-ción`) |
+| **`52–54`** | `3` bits | Thumb / Prefix State | `Bit 52` = `SB-L` · `Bit 53` = `SB-R` · `Bit 54` = Bound Prefix chaining |
+| **`55–63`** | `9` bits | Reserved Headroom | Future physical split-space / extended hardware flags |
 
-Moving to a 64-bit schema reserves generous space for future languages and hardware capabilities without breaking compatibility:
+**Single-Instruction Positional Vowel Filter:**
+```rust
+const VOWEL_MASK: u64 = (0x1F << 35) | (0x1F << 40);
+let matches_vowels = ((candidate_mask & VOWEL_MASK) & (query_mask & VOWEL_MASK))
+    == (query_mask & VOWEL_MASK);
+// Because query_mask leaves omitted nuclear/terminal slots at 0 (wildcard),
+// es:csta (nuc=0, term=a) matches es:costa (nuc=o, term=a) and rejects es:casto (nuc=a, term=o).
+```
 
-| Bit Range | Width | Allocation | Purpose |
-| --- | --- | --- | --- |
-| **Bits 0–31** | 32 bits | **Active Profile Letters / Graphemes** | Encodes the unordered root letters/graphemes of the active language profile (`A`–`Z` plus language-specific graphemes such as Spanish **`Ñ`** in *niño*, *año*, *mañana*, *español*, and future extended alphabets). |
-| **Bits 32–47** | 16 bits | **Vowels & Diacritics** | Encodes core vowels (`A, E, I, O, U`) plus language-specific vowels/diacritics for runtime Law 5 minimal-pair filtering. |
-| **Bits 48–63** | 16 bits | **Morphological Operators & Extension Flags** | Dedicated flags for Prefix (`Caps`/`W`), Nominalizer (`;`/`K`), Adv/Quality (`'`/`H`), Past (`,`), Progressive/Future (`.`), Plural (`Ñ`/`;` physical `R5`), compound two-key operators (`,n`, `,d`, `.n`), and spare extension flags. |
+### 3.2. Verified Hex Reference Vectors (`[Empirically Measured]`, `24/24` PASS)
 
-* **Ergonomic Justification for the 64-Bit Ceiling:** A human pair of hands (10 fingers) comfortably spans roughly 40–55 reachable alphanumeric, diacritic, and modifier keys on a standard keyboard. A 64-bit mask matches this biomechanical ceiling cleanly—fitting every grapheme, vowel/diacritic, and operator human hands can physically chord inside a single native 64-bit CPU register (`u64`).
-* **Future-Adoption Vision (Split Spacebar & Extended Hardware):** If QwertyChords achieves broad adoption, the spare headroom inside the 64-bit mask (particularly in Bits 48–63) enables supporting advanced hardware scenarios—such as a **split spacebar** where left and right thumb bars act as independent sustain, layer, or modifier pedals—without altering the core bitmask width.
-* **Positional Extraction & Collision Prevention:**
-  * When a prefix operator (`Caps Lock` in `en`, `W` in `es`) is pressed, `initialChar` anchors on the **first root letter**, while the prefix sets its operator bit in Bits 48–63.
-  * Dual-role Spanish letters are separated during extraction: initial `H` (*hola*) sets its grapheme bit in Bits 0–31, whereas non-initial `H` (*-mente*) sets the adverbial/quality operator bit in Bits 48–63; loanwords starting with `W` (*wifi*) match via exact root lookup or normal QWERTY.
-  * Compound two-key operators (English `,n`; Spanish `,d`, `.n`) set dedicated flags in Bits 48–63 so they never collide with root consonants `n` or `d` under Law 3 idempotency (e.g., *cantar* `cnt` + `.n` stays distinct from `cnt.`).
+Generated directly by `python3 docs/reconciliationAudit/tests/test_bitmask_contract.py`:
 
-### Compiled Lexicon Reference Schema (`lexicon.{locale}.json`)
+| Entry | `u64` Hex | Decoded Fields | Scope Note |
+| :--- | :---: | :--- | :--- |
+| `en: bt (but)` | `0x0000000008000002` | `k1=b \| body={t}` | *Encoder-level only (`≤ 3` → `QQ`)* |
+| `en: bat (normalized)` | `0x0000000808000002` | `k1=b \| body={t} \| nuc=a` | *Encoder-level only (`bat == bta`)* |
+| `en: bta (normalized)` | `0x0000000808000002` | `k1=b \| body={t} \| nuc=a` | *Encoder-level only (`bat == bta`)* |
+| `en: beat` | `0x0000001008000002` | `k1=b \| body={t} \| nuc=e` | Live `4+` `CL1` |
+| `en: bate` | `0x0000020808000002` | `k1=b \| body={t} \| nuc=a \| term=e` | Live `4+` `CL1` (`beat != bate`) |
+| `en: dvlp + R-Op3 (developed)` | `0x0004000020880004` | `k1=d \| body={l,p,v} \| ops=R-Op3` | Live `4+` `CL1` (`L8+`) |
+| `en: dvlp + R-Op4 (development)` | `0x0008000020880004` | `k1=d \| body={l,p,v} \| ops=R-Op4` | Live `4+` `CL1` (`L8+`) |
+| `en: mnd + Shift (Monday)` | `0x000040000020080D` | `k1=m \| body={d,n} \| flags=TITLE` | Fixes legacy phantom-`l` bug |
+| `en: rd (read-family)` | `0x0000000000000812` | `k1=r \| body={d}` | Live `4+` `CL1` (`rd != dr`) |
+| `en: dr (dear-family)` | `0x0000000002000004` | `k1=d \| body={r}` | Live `4+` `CL1` (`dr != rd`) |
+| `es: costa` | `0x000001400C000003` | `k1=c \| body={s,t} \| nuc=o \| term=a` | Live `4+` `CL1` (`costa != casto`) |
+| `es: casto` | `0x000008080C000003` | `k1=c \| body={s,t} \| nuc=a \| term=o` | Live `4+` `CL1` (rejected by `csta`) |
+| `es: csta (costa)` | `0x000001000C000003` | `k1=c \| body={s,t} \| term=a` | Wildcard `nuc=0` query |
+| `es: csto (costo)` | `0x000008000C000003` | `k1=c \| body={s,t} \| term=o` | Wildcard `nuc=0` query |
+| `es: cste (coste)` | `0x000002000C000003` | `k1=c \| body={s,t} \| term=e` | Wildcard `nuc=0` query |
+| `es: mch (mucho)` | `0x000000000000840D` | `k1=m \| body={c,h}` | Live `4+` `CL1` (`0` op bits) |
+| `es: nch (noche)` | `0x000000000000840E` | `k1=n \| body={c,h}` | Live `4+` `CL1` (`0` op bits) |
+| `es: añ (año)` | `0x0000000400000001` | `k1=a \| body={ñ}` | *Encoder-level only (`≤ 3` → `QQ`)* |
+| `es: nñ (niño)` | `0x000000040000000E` | `k1=n \| body={ñ}` | Live `4+` `CL1` (`0` op bits) |
+| `es: cs + R-Op1 (casas)` | `0x0001000004000003` | `k1=c \| body={s} \| ops=R-Op1` | Isolated from `ñ` (`L8+`) |
+| `es: edc + R-Op4 (educación)` | `0x0008000000000C05` | `k1=e \| body={c,d} \| ops=R-Op4` | Live `4+` `CL1` (`L8+`) |
+| `es: termino (plain)` | `0x0000080002300014` | `k1=t \| body={m,n,r} \| term=o` | Unique triplet mask 1/3 |
+| `es: término (pre-chord ´)` | `0x0000280002300014` | `k1=t \| body={m,n,r} \| term=o \| flags=ACUTE` | Unique triplet mask 2/3 |
+| `es: terminó (R-Op3 past)` | `0x0004000002300014` | `k1=t \| body={m,n,r} \| ops=R-Op3` | Unique triplet mask 3/3 (`L8+`) |
 
-The offline compiler sorts entries by corpus frequency and exports both a **full desktop bundle** (~50k words) and a **compact, gzipped web bundle** sliced to the **top 5,000–10,000 most-used words** for instant Web Playground loading:
+### 3.3. Codegen Single-Source-of-Truth Registry (`parameters.toml`)
 
+Instead of hand-syncing timing constants across Rust, TypeScript, and Markdown docs, all tunable parameters and bilingual glossary entries will live once in `spec/schemas/parameters.toml` (planned P0 deliverable):
+
+```toml
+[[param]]
+code_name = "min_shared_hold_ratio"
+category = "kinematics"
+default = 0.65
+min = 0.45
+max = 0.85
+unit = "ratio"
+user_visible = true
+display_name = "Chord Hold Overlap Ratio"
+description_en = "Minimum shared hold duration ratio required to classify simultaneous keystrokes as a CL1 chord."
+description_es = "Proporción mínima de pulsación compartida para clasificar teclas simultáneas como acorde CL1."
+```
+
+A lightweight `build.rs` script emits:
+1. `packages/engine/src/registry.rs` (typed constants, min/max validators, doc comments)
+2. TypeScript configuration schemas and UI labels for `packages/ui`
+3. Auto-generated Markdown glossary tables (verified against drift in CI)
+
+### 3.4. Hybrid Storage Split & Data Licensing (`DATA_LICENSES.md`)
+
+| Format | Used For | Why Chosen |
+| :--- | :--- | :--- |
+| **`TOML`** | App settings, `parameters.toml`, `R-Op1–4` layout presets | Human-editable, comment-friendly, strong typing. |
+| **`JSONL` (`.jsonl`)** | Custom `CL2`/macro packs, community sharing imports/exports, `spec/conformance/*.jsonl` golden fixtures | Line-streamable, git-diff friendly, straightforward schema validation. |
+| **`fst` + Packed Binary Trie** | Runtime `50k` lexicons & pruned 3-gram/POS LMs (`2–15 MB` `[Engineering Target]`) | Zero-parse memory-mapped startup and `< 0.5 ms` lookup on native Rust and WASM (`JSONL` is **not** used for runtime lexicons). |
+
+**Example `.jsonl` Custom Pack Entry (`CL2` / Macros):**
 ```json
-{
-  "locale": "en",
-  "version": "1.0.0",
-  "tier_bundle": "web_10k",
-  "chordL1": {
-    "bt": {
-      "bitmask_base": "0x0000000000010001",
-      "candidates": [
-        { "word": "but", "tier": 1, "shortcut": "bt" },
-        { "word": "bet", "tier": 1, "shortcut": "bte" },
-        { "word": "bit", "tier": 1, "shortcut": "bti" },
-        { "word": "boat", "tier": 1, "shortcut": "bto" },
-        { "word": "bat", "tier": 1, "shortcut": "bta" }
-      ],
-      "vowel_overrides": {
-        "a": ["bat"],
-        "e": ["bet", "beat"],
-        "i": ["bit", "bite"],
-        "o": ["boat", "boot", "bot"]
-      }
-    },
-    "dvlp;": {
-      "bitmask_base": "0x0002000000005404",
-      "candidates": [
-        { "word": "development", "tier": 2, "shortcut": "dvlp;" }
-      ]
-    },
-    "mnd": {
-      "bitmask_base": "0x0000000000001808",
-      "candidates": [
-        { "word": "Monday", "tier": 1, "shortcut": "mnd", "intrinsic_cap": true }
-      ]
-    }
-  },
-  "chordL2_phrases": {
-    "ihv": "I have",
-    "dyo": "do you",
-    "int": "in the",
-    "frx": "for example",
-    "brb": "BRB",
-    "omg": "OMG",
-    "imo": "IMO",
-    "tbh": "TBH",
-    "idk": "IDK"
-  }
-}
-
+{"layer":"SB-L+2","locale":"en","keys":"fx","output":"for example","auto_space":true,"tag":"connectors"}
+{"layer":"SB-L+3","locale":"es","keys":"sal","output":"Saludos cordiales,","auto_space":true,"tag":"email"}
 ```
+
+**Data Licensing Separation (Planned `DATA_LICENSES.md` in P0):**
+* **Engine & UI source code:** **`Apache-2.0`** ([`LICENSE`](../LICENSE)).
+* **Compiled data bundles:** Packaged and attributed separately so ShareAlike corpora do not contaminate Apache-2.0 source code—preferring permissive datasets where available (**SymSpell** EN bigrams: `MIT`) and attributing `CC BY-SA 4.0` (`wordfreq`) and Wikipedia/OpenSubtitles/SUBTLEX derivations explicitly.
 
 ---
 
-## 4. Offline Compiler Pipeline & Monorepo Structure
+## 4. Offline Compiler Pipeline, Target Monorepo Blueprint & Domain Contracts
 
-The heavy linguistic work—corpus frequency ingestion, Zipf sorting, Tier 1 canonical extraction, Tier 2 sonorant/clutter reduction (including rightmost elision and English non-initial `y` aliases), 64-bit encoding, and exporting both full desktop and compact 5k–10k web bundles—runs offline in Python so the runtime engine remains lightweight and deterministic. *(Offline accuracy/collision evaluation metrics will be wired into `compiler/src/evaluation/` once the base lexicons are created.)*
+> **Blueprint Notice:** Today the repository contains only specification documents, audit reports, and Python verification scripts (`0` production source files). The directory tree below is the **target Phase 0–2 monorepo layout** replacing the legacy pre-reconciliation scaffold.
 
 ```text
 qwertychords/
-├── .github/
-│   └── workflows/
-│
+├── .github/workflows/                # CI: laws/conformance, parameters drift, link check, 50k gate
+├── DATA_LICENSES.md                  # [P0] Provenance & license separation (Apache-2.0 vs data)
+├── LICENSE                           # Apache License 2.0
+├── README.md                         # Offline-bundled overview + bibliography
 ├── docs/
-│   ├── adr/                            # Architecture Decision Records (Spacebar, Rust/WASM, 64-bit Bitmask)
-│   ├── architecture/                   # System specs (Architecture.md)
-│   ├── diagrams/                       # PlantUML / Mermaid sources
-│   └── specification/                  # Linguistic & biomechanical specs (Documentation.md)
-│
+│   ├── Architecture.md               # This specification
+│   ├── Documentation.md              # Linguistic, cognitive & biomechanical manual
+│   ├── UI.md                         # Control Center & Live Surface spec (NO_FLOATING_WEBVIEW)
+│   ├── Informe_de_investigacin_Estudios_y_autores_mencionados_en_Qw.md  # ES research & bibliography dossier
+│   ├── adr/                          # [P0] ADRs 001–005 (Pure Space, Native IMEs, 3-Paradigm, u64, R-Op)
+│   ├── audit/                        # Historical adversarial audits (read-only)
+│   └── reconciliationAudit/          # final_report.md + stdlib Python verification suite
 ├── spec/
-│   ├── schemas/                        # Shared contracts (lexicon, config, custom ChordL2 schemas)
-│   └── conformance/                    # Language-agnostic golden KeyStroke -> Output/HUD test fixtures
-│
-├── compiler/                           # [OFFLINE PIPELINE - Python 3.11+]
-│   ├── data/
-│   │   ├── raw/                        # Raw frequency corpora (gitignored)
-│   │   ├── interim/                    # Cleaned / lemmatized intermediate artifacts
-│   │   ├── dictionaries/               # Hand-curated ChordL2 phrases, abbreviations & overrides (tracked)
-│   │   └── processed/                  # Compiled lexicon bundles (compact 5k–10k web + full desktop)
-│   ├── src/
-│   │   ├── pipeline/                   # Ingestion, Tier 1/2 extraction, 64-bit encoding, web/desktop slicing
-│   │   ├── profiles/                   # Language profile rules (en, es, future locales)
-│   │   └── evaluation/                 # Post-lexicon Zipf accuracy, collision & KSPC reports
-│   └── tests/
-│
+│   ├── schemas/
+│   │   └── parameters.toml           # [P0] Single-source-of-truth constants & bilingual glossary
+│   └── conformance/                  # [P1] Language-agnostic .jsonl golden KeyStroke -> Output fixtures
+├── compiler/                         # [Phase 0 — Python 3.12+]
+│   ├── data/{raw,interim,dictionaries,processed}/
+│   ├── src/pipeline/laws.py          # Canonical Laws 1–5, Top-500 guardrail, Law-1 pruner, prefix|root
+│   ├── src/profiles/{en,es}.py       # Language profile definitions & R-Op/AltGr audits
+│   └── src/evaluation/               # Held-out wordfreq/SUBTLEX 50k + 3-gram/POS CI benchmarks
 ├── packages/
-│   ├── engine/                         # [DOMAIN CORE - Pure Rust, 0 UI/OS deps; native + WASM]
-│   │   ├── src/
-│   │   │   ├── application/            # QwertyChordsEngine facade & orchestration
-│   │   │   ├── buffer/                 # In-RAM per-app rolling buffers, capitalization & smart spacing
-│   │   │   ├── hud/                    # 3-row, 3-tone HUD state projector (with discovery row)
-│   │   │   ├── lexicon/                # Exact + anchored/unanchored 64-bit lookup & vowel filter
-│   │   │   ├── ports/                  # Driving & driven traits (input, output, HUD, lexicon, config, user lexicon)
-│   │   │   ├── profiles/               # Runtime language profiles (en, es)
-│   │   │   ├── state/                  # Temporal FSM, Legato/Anchor buffer, ChordL1 Carousel & ChordL2
-│   │   │   ├── types/                  # Domain DTOs & contracts
-│   │   │   └── wasm/                   # WebAssembly bindings for the Web Playground
-│   │   └── tests/
-│   │
-│   └── ui/                             # [SHARED REACT UI - Used by Web & Desktop]
-│       └── src/
-│           ├── components/             # HudOverlay, VirtualKeyboard, PostureGuide, Settings
-│           └── styles/
-│
-├── apps/
-│   ├── web/                            # [WEB PLAYGROUND - Vite + React + WASM Engine]
-│   │   ├── public/
-│   │   │   └── lexicons/               # Compact 5k–10k gzipped web lexicon bundles
-│   │   ├── src/
-│   │   │   ├── adapters/               # DOM listener, text emitter, local storage config, WASM bridge
-│   │   │   ├── hooks/
-│   │   │   ├── lessons/                # Interactive exercises & KRO / rollover calibration
-│   │   │   └── pages/
-│   │   └── tests/
-│   │
-│   └── desktop/                        # [NATIVE OS RUNTIME - Tauri 2.0 + Native Rust Engine]
-│       ├── src/                        # Floating caret-following HUD & tray settings frontend
-│       └── src-tauri/
-│           ├── icons/
-│           └── src/
-│               ├── adapters/           # OS-specific scan-code hooks, Unicode emitters & app detector
-│               └── bridge/             # Native Rust engine wiring, global hotkey & tray/config IPC
-│
-└── README.md
-
+│   ├── engine/                       # [Phase 1 — Pure Rust, 0 UI/OS deps; native + WASM]
+│   │   ├── build.rs                  # Codegen: parameters.toml -> registry.rs & TS types
+│   │   └── src/{application,buffer,fsm,lexicon,lm,ports,profiles,registry,types,wasm}/
+│   └── ui/                           # [Phase 1 — Shared Pastel React UI]
+│       └── src/{components,themes,tabs}/   # Onboarding + 5 tabs, UnifiedKeyboardPreview & slide-over README drawer
+└── apps/
+    ├── web/                          # [Track A] Vite + React + WASM Playground
+    ├── extension/                    # [Track A] MV3 Browser Extension (DOM-gated + URL blocklist)
+    └── desktop/                      # [Track B] Native OS IMEs + Tauri 2.0 Control Center
+        ├── ime-windows-tsf/          # Windows Text Services Framework adapter
+        ├── ime-macos-imk/            # macOS InputMethodKit (IMKInputController) adapter
+        ├── ime-linux-ibus/           # Linux IBus / Fcitx5 (Wayland & X11) adapter
+        └── src-tauri/                # Control Center only (zero hot-path keystroke IPC)
 ```
 
-### Core Domain Contracts (`packages/engine/src/types` — Rust Core & WASM Boundary)
-
-The canonical domain structs live in Rust (`packages/engine/src/types`) and are mirrored across the WASM boundary for the Web Playground and shared React UI (`packages/ui`):
+### Reconciled Core Domain Contracts (Rust / WASM Boundary)
 
 ```typescript
 export type Locale = 'en' | 'es';
-export type ArpeggioStyle = 'LEGATO_CONSECUTIVE' | 'ANCHOR_HOLD';
-export type Layer = 'QWERTY' | 'ChordL1' | 'ChordL2';
-export type HudPositionMode = 'FOLLOW_CARET' | 'CUSTOM_FIXED';
-
-export interface HudPreferences {
-  enabled: boolean;              // Allows deactivating HUD completely
-  positionMode: HudPositionMode; // Default: 'FOLLOW_CARET'
-  customOffset?: { x: number; y: number };
-  opacity: number;               // User-configurable HUD opacity (0.1..1.0)
-}
+export type PollingPreset = 'ULTRA_FAST_1000HZ' | 'FAST_125HZ' | 'STANDARD_BT_67HZ';
+export type LevelCap = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
+export type AltGrPolicy = 'SB_R_ALT_KEY' | 'KEEP_ALTGR_EXCLUDE_QE';
+export type LiveSurfaceMode = 'HIDDEN' | 'COLLAPSED_1LINE' | 'UNFOLDED_TIE' | 'WAITING_MODE';
+export type PreEditUnderline = 'NONE' | 'SUBTLE_SOLID' | 'AMBER_DOTTED';
+export type PickerHint = 'TAB_SHIFT_TAB' | 'TAB_OR_R_OP_1_TO_4' | 'NONE';
 
 export interface EngineConfig {
   locale: Locale;
-  overlapThresholdMs: number;    // Default: 25 ms (calibratable for >80 WPM rollover)
-  chordWindowMs: number;         // Default: 20 ms (Pure Chord vs. Arpeggio)
-  spaceHoldThresholdMs: number;  // Default: 150 ms (Single-key Space overlap safeguard)
-  carouselTimeoutMs: number;     // Post-release waiting limit for ChordL1 Spacebar Carousel
-  arpeggioStyle: ArpeggioStyle;  // Consecutive Legato vs. Sustained Initial Key
-  prefixOperatorKey: 'CapsLock' | 'Tab'; // Remappable English prefix key (CapsLock stays normal in QWERTY)
-  toggleHotkey: string;          // User-configurable global enable/disable shortcut
-  enableChordL2: boolean;        // Toggles Spacebar Phrase, Abbreviation & Custom Layer
-  strictMode: boolean;           // Training mode: requires chords/arpeggios to advance
-  hud: HudPreferences;
-  appBlocklist: string[];        // Stable process/app IDs excluded from hooks/injection
+  startLevel: LevelCap;                 // Default 1; >1 triggers L1 calibration + consolidated 1..X drill
+  levelCap: LevelCap;                   // Permanent isolation: keys for levels > levelCap stay OS-native
+  enabled: boolean;                     // Global OFF = 0 interception on Space
+  macrosOnlySbl: boolean;               // Optional SB-L+3-only macro escape when OFF (never touches Space)
+  autoReactivateQc: boolean;            // AR: auto-rearm on Space↓ after One-Shot QQ Escape
+  pollingPreset: PollingPreset;         // Determines half-poll margin & BT >110 WPM widening
+  onsetCapBaseMs: number;               // Calibrated from P25/P50/P90 + EWMA drift
+  minSharedHoldRatio: number;           // Default 0.65 (generated from parameters.toml)
+  releaseSpreadBaseMs: number;          // Default 36 ms (+ 0.5 * poll_ms)
+  stuckChordWatchdogMs: number;         // Default 4000 ms auto-flush to QQ
+  allowArpeggios: boolean;              // Default false (simultaneous 2-3k); opt-in for strict 2KRO
+  spaceCycleUnfolded: boolean;          // Default false; opt-in only on unfolded low-confidence tie
+  retroactiveNMinus1Rewrite: boolean;   // Default false; warns about undo/screen-reader impact if enabled
+  handsOverlayDefault: boolean;         // UnifiedKeyboardPreview translucent HandsPreview overlay
+  suggestionOnlyMode: boolean;          // Grammarly compatibility mode
+  yieldToAutocompletePopup: boolean;    // Default true (Tab/Shift+Tab yields to IDE/browser popups)
+  optInLocalMetrics: boolean;           // Default false (on-device aggregate top1_pct / fp_pct only)
+  modalEditorSafeMode: boolean;         // Auto-pause on Esc (Vim/Helix) until insert trigger
+  altGrPolicy: AltGrPolicy;             // Default 'SB_R_ALT_KEY' (Right Ctrl/Menu) on AltGr layouts
+  layoutPreset: 'US_ANSI' | 'ISO_ES' | 'LATAM' | 'AZERTY' | 'QWERTZ' | 'DVORAK';
+  layoutMode: 'STOCK_QWERTY' | 'QC_4_OPT_IN'; // Chosen at L1 Onboarding (reset warning if changed later)
+  physicalSplit3Enabled: boolean;       // Optional at L1 Onboarding if owned, or enabled at L12
+  toggleHotkey: string;
+  processBlocklist: string[];
+  urlBlocklist: string[];               // Track A MV3 exclusion list
 }
 
 export interface KeyStroke {
-  physicalCode: string;          // Physical scan code: 'KeyE', 'Semicolon', 'Space', 'CapsLock'
-  logicalChar: string;           // Layout-aware normalized letter/symbol
-  timestamp: number;             // Monotonic high-resolution timestamp (ms)
-  modifiers: {
-    ctrl: boolean;
-    alt: boolean;
-    meta: boolean;
-    shift: boolean;
-  };
+  physicalCode: string;                 // Scan code: 'KeyE', 'AltLeft', 'ControlRight', 'Space'
+  logicalChar: string;                  // Layout-aware NFC grapheme
+  isDown: boolean;
+  isInjected: boolean;                  // Ignored by P1 (prevents feedback loops)
+  timestampUs: number;                  // Monotonic microsecond timestamp
+  modifiers: { ctrl: boolean; alt: boolean; meta: boolean; shift: boolean; altGr: boolean };
 }
 
-export interface AppContextBuffer {
-  appId: string;                 // Stable process/app identity (e.g., 'chrome.exe', 'Code.exe')
-  recentTokens: string[];        // Lightweight bounded ring buffer (RAM-only)
-  sentenceStartPending: boolean; // Auto-cap flag; reset on Backspace or mouse click
-  lastEmittedLength: number;
-  lastRawKeys: string;           // Used for immediate Backspace Chord-Level Undo
-  carouselIndex: number;
+export interface ShadowBufferEntry {
+  wordIdHash: number;                   // No plaintext history retained in RAM
+  charLen: number;                      // Extended grapheme cluster length
+  timestampUs: number;
+  interWordGapMs: number;               // IW for P3 prefix rollback
 }
 
-export interface HudCandidate {
-  word: string;
-  shortcutHint?: string;         // Direct disambiguating chord (e.g., 'bta', 'dvlp;', 'mdca')
-  tier: 1 | 2;                   // Strictly orthographic tiers
+export interface ShadowBufferState {
+  ring: ShadowBufferEntry[];            // Bounded (~6 tokens), ZeroizeOnDrop
+  dirtyHeldMask: bigint;                // DHM frozen across Space↓ / chord commits
+  lastSpaceWasAuto: boolean;            // LSA flag for punctuation snap
+  pendingUndoRaw?: string;              // Single active Undo token only; cleared on commit/flush
 }
 
-export interface HudState {
-  visible: boolean;
-  layer: Layer;
-  rawExecution: string;
-  row1Primary: HudCandidate[];   // High-freq exact initial (Carousel Active: Slot 0 Bold, 1..n Italic)
-  row2Secondary: HudCandidate[]; // Low-freq exact initial (Dimmed)
-  row3Discovery: HudCandidate[]; // Permuted neighbors with different initial (Visual Only — non-Carousel)
+export interface ImeCompositionCommand {
+  type: 'SET_PREEDIT' | 'COMMIT' | 'REPLACE_LAST_CHORD' | 'SNAP_PUNCT' | 'PASS_THROUGH';
+  textNfc: string;                      // Unicode NFC normalized
+  deleteGraphemes: number;              // Computed via unicode-segmentation
+  mode: LiveSurfaceMode;
+  preEditUnderline: PreEditUnderline;
+  insertTrailingSpace: boolean;
 }
 
-export interface OutputCommand {
-  type: 'INSERT' | 'REPLACE' | 'UNDO_LAST_CHORD' | 'PASS_THROUGH';
-  deleteCount: number;           // Backspaces dispatched during Carousel cycling or Chord Undo
-  textToInsert: string;
+export interface LiveSurfaceState {
+  mode: LiveSurfaceMode;
+  preEditUnderline: PreEditUnderline;
+  activeLevelCap: LevelCap;
+  activeIndex: number;
+  candidates: Array<{
+    rank: 1 | 2 | 3 | 4;
+    text: string;
+    shortcutHint?: string;
+    hotkeyHint: 'Tab' | 'R-Op1' | 'R-Op2' | 'R-Op3' | 'R-Op4';
+    score: number;
+  }>;
+  pickerHint: PickerHint;               // L3+: 'TAB_SHIFT_TAB' · L8+: 'TAB_OR_R_OP_1_TO_4'
+  commitTriggers: ['Space', 'Punctuation', 'AnyLetter'];
+  abortTrigger: 'Escape';               // Only active in WAITING_MODE -> drops to QQ
 }
-
 ```
 
 ---
 
 ## 5. Runtime Resolution Sequences
 
-### Sequence A: `ChordL1` Word Chord with Vowel Disambiguation (`c` + `a` + `s` + `t`)
+```mermaid
+sequenceDiagram
+    participant User as Typist / Hardware
+    participant IME as OS IME / Track A Pre-Edit
+    participant Core as Rust Core (P1 -> P2 -> P3)
+    participant LM as fst + 3-Gram/POS LM
 
-1. **Physical Input:** User strikes `c`, `a`, `s`, and `t` within an `18 ms` window (`Δt` under `20 ms`).
-2. **FSM Classification:** `InputStateMachine` enters `CAPTURING_L1`, detects Pure Chord articulation, and lifts to `EVALUATING_L1` on release.
-3. **64-Bit Bitmask Extraction:** `MorphoLexicalResolver` reads the initial anchor (`c`), masks Bits 0–31 for the consonant skeleton (`c_s_t`), and queries `(initialChar, u64)` (falling back to unanchored `u64` if matrix scanning reported keys out of order) to retrieve the collision bucket (`["cost", "cast", "cyst"]`).
-4. **Vowel Filtering:** The engine detects the `a` bit active in Bits 32–47, queries `vowel_overrides["a"]`, and resolves `"cast"` (applying Title Case automatically if `Shift` was held or `sentence_start_pending` is true in the active `AppContextBuffer`).
-5. **Emission:** `ITextOutputPort` emits `INSERT("cast")` via Unicode injection, updates the app's in-RAM buffer, and transitions to `COOLDOWN`.
+    Note over User,LM: Sequence A — CL1 Positional Vowel Chord (es: "csta" -> "costa")
+    User->>IME: c↓, s↓, t↓, a↓ (clean word start, DHM=0)
+    IME->>Core: Forward KeyStrokes (echo K1/K2 at 0 ms)
+    Core->>LM: Query (k1=c, body={s,t}, term=a, nuc=0)
+    LM-->>Core: Bitwise AND matches "costa" (rejects "casto")
+    Core->>IME: SET_PREEDIT("costa", COLLAPSED_1LINE, SUBTLE_SOLID)
+    User->>IME: Space↓ (SB-C)
+    Core->>IME: COMMIT("costa ") [LSA=true], snapshot DHM
 
-### Sequence B: Post-Release Spacebar Carousel & `ChordL2` Transition
+    Note over User,LM: Sequence B — Low-Confidence Tie (L3+ Tab / L8+ adds R-Op) vs. Pure Space
+    User->>IME: w↓ + k↓ (wk -> tie bucket)
+    Core->>LM: Query (k1=w, body={k}) + forward context
+    LM-->>Core: Low-confidence tie: ["week", "wake", "weak"]
+    Core->>IME: SET_PREEDIT("week", UNFOLDED_TIE, AMBER_DOTTED)
+    alt Default commit (no cycling)
+        User->>IME: Space↓
+        Core->>IME: COMMIT("week ") — never mutates Rank #1
+    else Pick alternative (L3+: Tab · L8+: Tab or R-Op2)
+        User->>IME: Tab↓ (no IDE popup open, SB NOT flushed)
+        Core->>IME: SET_PREEDIT("wake", UNFOLDED_TIE, AMBER_DOTTED) [activeIndex=1]
+        User->>IME: Space↓
+        Core->>IME: COMMIT("wake ")
+    end
 
-1. **`ChordL1` Collision:** User executes `w` + `k` and releases $\rightarrow$ Engine emits `"week"` (Rank #1), projects `HudState` (Row 1: `**week** | *wake* | *weak*`), starts the **`carouselTimeoutMs`** timer, and enters `CAROUSEL_ACTIVE`.
-2. **Post-Release Carousel Tap:** Within the timeout window, user taps `Space` alone (down and up with no overlapping keys) $\rightarrow$ Engine dispatches `REPLACE(deleteCount: 4, textToInsert: "wake")` using the active app's `AppContextBuffer`.
-3. **`ChordL2` Transition:** User holds **`Space` first (mandatory)** and strikes `i` + `h` + `v` (or `i` + `d` + `k`) $\rightarrow$ Engine commits `"wake"`, inserts a trailing space, enters `CAPTURING_L2`, resolves `chordL2_phrases["ihv"]` (`"I have"`) or `"idk"` (`"IDK"`), and emits directly with no Carousel.
+    Note over User,LM: Sequence C — Zero-Match Waiting Mode & Atomic Undo
+    User->>IME: x↓ + q↓ + z↓ (0 lexicon hits)
+    Core->>IME: SET_PREEDIT("xqz", WAITING_MODE, AMBER_DOTTED) — zero garbage committed
+    User->>IME: Esc↓
+    Core->>IME: PASS_THROUGH / IDLE_QQ
+    User->>IME: SB-L solo tap (or Ctrl+Z) after prior CL1 commit
+    Core->>IME: REPLACE_LAST_CHORD (atomic revert via pendingUndoRaw)
+```
 
 ---
 
-## 6. Performance Targets & Non-Functional Specifications
+## 6. Performance Targets, Empirical Baselines & Validation-Gated Roadmap
 
-The figures below represent engineering targets and initial resource estimates for the reference desktop and web implementations (to be benchmarked once lexicons are compiled):
+### 6.1. Engineering Targets & Memory Budgets
 
-* **Target End-to-End Latency (`<2 ms` Desktop):** Running the Rust domain core **natively inside Tauri's Rust process** eliminates WebView IPC from the keystroke hot path, keeping latency under `2 ms` from final key-release (`KEY_UP`) to OS Unicode injection even when the HUD WebView is hidden or throttled by the OS.
-* **Fast Web Playground Delivery (WASM + Sliced Lexicon):** Compiling the exact same Rust core to **WebAssembly (WASM)** paired with a frequency-sorted, gzipped **5,000–10,000-word web lexicon** keeps initial browser downloads compact and responsive.
-* **Estimated Desktop Memory Footprint:** Roughly `10–20 MB` RAM per loaded 50,000-word desktop language profile plus negligible per-app in-RAM ring buffers.
-* **Hardware Rollover Resilience (2KRO to NKRO):** Standard non-NKRO laptop membranes commonly drop keys during 4-to-5-key simultaneous strikes. **Consecutive Legato Arpeggiation** avoids matrix ghosting by keeping only 2 keys physically overlapped at any instant while maintaining the same `ChordL1` and `ChordL2` grammar.
-* **Privacy & Strictly In-RAM Context:** All dictionary lookups, custom `ChordL2` snippets, per-app rolling buffers, and keystroke processing remain strictly local in volatile RAM with no disk logging of keystrokes, no network calls, and zero telemetry.
+| Metric | Target | Classification | Notes |
+| :--- | :---: | :---: | :--- |
+| **Desktop Hot-Path Latency** (`KeyUp` → IME update) | `< 2 ms` | `[Engineering Target]` | Native Rust in-process IME; zero WebView IPC. |
+| **Pre-Edit `KeyDown` Visual Lag** | `0 ms` | `[Engineering Target]` | Immediate `K1`/`K2` echo into OS IME pre-edit. |
+| **`P3` 3-Gram + POS LM Budget** | `2–15 MB` RAM, `< 0.5 ms` CPU | `[Engineering Target]` | Pruned `fst` + packed binary trie (unbenchmarked). |
+| **Bilingual Profile Switch** (OS layout sync) | `< 50 ms` | `[Engineering Target]` | Tracks `Win+Space` / `Ctrl+Space` automatically. |
+| **Background Outbound Network Traffic** | `0` packets | `[Engineering Target]` | Offline-bundled `README.md`; manual update check only. |
+| **`50k` Held-Out Sentence `Top-1` (Phase 0 Gate)** | `≥ 94%` EN · `≥ 92%` ES | `[Engineering Target]` | Distinct from in-sample fixture check (`95.4%` EN / `96.6%` ES, `92.5%` / `94.5%` `4+` only, [`test_lexicon_accuracy_and_savings.py`](./reconciliationAudit/tests/test_lexicon_accuracy_and_savings.py)). |
+| **Live `QQ` False-Positive Misfire (Phase 1 Gate)** | `< 0.5%` | `[Engineering Target]` | Real-typist trial (`60–110 WPM`) deciding exit from Track A to Track B. |
+
+### 6.2. Four-Phase Validation-Gated Delivery Roadmap
+
+1. **P0 — Specification Alignment (Docs & Contracts):** Write ADRs `001–005` under `docs/adr/`, create `spec/schemas/parameters.toml`, create `DATA_LICENSES.md`, update canonical docs *(completed here)*, and archive `docs/Improvements.md` editing notes once merged.
+2. **Phase 0 — Offline Corpus & Accuracy Gate (`compiler/`):** Build `compiler/src/pipeline/laws.py`, emit `spec/conformance/*.jsonl`, train pruned 3-gram/POS LMs (SymSpell MIT for EN; Wikipedia/OpenSubtitles/SUBTLEX-ESP for ES), and clear held-out `50k` **`Top-1 ≥ 94%` EN / `≥ 92%` ES** + `6/6` layout checks.
+3. **Phase 1 — Pure-Rust Core & Track A MVP (`packages/engine`, `apps/web`, `apps/extension`):** Implement `build.rs` codegen, `P1/P2/P3` FSM, WASM target, Pastel Control Center (`Onboarding` + 5 tabs, Act I `L1–L7`, `L1` `Stock QWERTY` vs. `QC-4` & optional Split-3 Onboarding, and `startLevel: 1..X` consolidated drills), and DOM-gated MV3 Extension. Clear **`< 0.5%` live-typist `QQ` FP gate**.
+4. **Phase 2 — Track B Desktop IMEs & Tauri Control Center (`apps/desktop`):** Ship Windows `TSF`, macOS `IMKInputController`, and Linux `IBus`/`Fcitx5` adapters linked natively to `packages/engine` + Tauri 2.0 Control Center.
+5. **Phase 3 — Act II, Ecosystem & Empirical User Study:** Unlock `L8–L14` (`R-Op1–4` alongside persistent `Tab`, `SB-R+2`, `SB-L+3`, `NKRO` 4-key, QMK/VIA Split-3 upgrade, and `L13` poly-morphemic chaining & domain overlays), `.jsonl` community pack manager, blended `en+es` code-switching scorer, NVDA/VoiceOver/Grammarly compatibility pass, and a pre-registered `8–12` participant **NASA-TLX** longitudinal study (**Hart, 2006**; **Hart & Staveland, 1988**).
+
+### 6.3. Verification Suite Reproduction Commands
+
+```bash
+python3 docs/reconciliationAudit/tests/test_bitmask_contract.py
+python3 docs/reconciliationAudit/tests/test_kinematics_rollover.py
+python3 docs/reconciliationAudit/tests/test_lexicon_accuracy_and_savings.py
+python3 docs/reconciliationAudit/tests/test_ergonomics_qwerty.py
+```
+
+*All four scripts use only the Python 3.12 standard library plus local read-only repository/system files and exit with code `0`.*
+
+---
+
+## 7. Bibliography
+
+### 1. Academic Research: Abbreviated Text Input and Prediction
+
+* **Shieber, S. M., & Nelken, R. (2007).** "Abbreviated Text Input Using Language Modeling." *Natural Language Engineering*, 1(1), 1–19. Cambridge University Press (Division of Engineering and Applied Sciences, Harvard University).
+  * URL: https://www.eecs.harvard.edu/~shieber/Biblio/Papers/abbrev-nle-submit.pdf
+* **Koester, H. H., & Levine, S. P. (1996).** "Effect of a Word Prediction Feature on User Performance." *AAC: Augmentative and Alternative Communication*, Vol. 12, pp. 155–166.
+  * URL: https://kpronline.com/files/KOESTER-LEVINE-Effect-of-a-word-prediction-feature-on-user-performance.pdf
+* **Brysbaert, M., Keuleers, E., & New, B. (2011).** "Assessing the usefulness of Google Books’ word frequencies for psycholinguistic research on word processing." *Frontiers in Psychology*, doi: `10.3389/fpsyg.2011.00027` *(also discussed alongside SUBTLEX-US [Brysbaert & New, 2009] and SUBTLEX-ESP [Cuetos et al., 2011])*.
+  * URL: https://pmc.ncbi.nlm.nih.gov/articles/PMC3111095/pdf/fpsyg-02-00027.pdf
+* **Hart, S. G. (2006).** "NASA-Task Load Index (NASA-TLX); 20 Years Later." NASA-Ames Research Center *(reviewing the scale originally introduced by Hart, S. G., & Staveland, L. E., 1988)*.
+  * URL: https://www.nasa.gov/wp-content/uploads/2026/01/hfes-2006-paper.pdf?emrc=6a0d42f3d931e
+
+### 2. Biomechanics and Piano Technique
+
+* **Golandsky, E. (n.d.).** "The Taubman Approach: Basic Principles." *Edna Golandsky* *(summarizing the core principles developed by Dorothy Taubman)*.
+  * URL: https://www.ednagolandsky.com/the-taubman-approach-basic-principles/
+* **University of Ottawa (uOResearch). (n.d.).** "Translating Taubman: The biomechanics of 'curling the fingers' in piano technique." *University of Ottawa* *(author names and publication year are not listed in the retrieved excerpts)*.
+  * URL: https://ruor.uottawa.ca/bitstreams/e8c34702-b092-4a46-80d8-76f72c32eff3/download
+
+### 3. Statistical Laws and Computational Performance
+
+* **Wikipedia. (n.d.).** "Zipf's law." *Wikipedia* *(documenting the empirical law formulated by George Kingsley Zipf in _The Psychobiology of Language_, 1935, and _Human Behavior and the Principle of Least Effort_, 1949)*.
+  * URL: https://en.wikipedia.org/wiki/Zipf%27s_law
+* **Amdahl, G. M. (1967).** "Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities." *AFIPS Conference Proceedings*, Vol. 30 (Atlantic City, N.J., Apr. 18–20), AFIPS Press, Reston, Va., pp. 483–485.
+  * URL: https://www3.cs.stonybrook.edu/~rezaul/Spring-2012/CSE613/reading/Amdahl-1967.pdf
