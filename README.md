@@ -10,13 +10,9 @@
 
 ## The Need for QwertyChords
 
-For years, I looked for ways to break past my typing speed plateau. I went from refining my touch-typing on QWERTY to learning Dvorak, and eventually discovered stenography. While steno offers remarkable speed, traditional steno systems are separate ecosystems: they generally ask for dedicated hardware and hundreds of hours learning a phonetic shorthand system before becoming comfortable for everyday work.
+For years, I looked for ways to break past my typing speed plateau. I went from refining my touch-typing on QWERTY to learning Dvorak, and eventually discovered stenography. While steno offers remarkable speed, traditional steno systems are separate ecosystems: they generally ask for dedicated hardware and hundreds of hours learning a phonetic shorthand system before becoming comfortable for everyday work. Before building QwertyChords, I considered the available options, very good projects, but none of them quite convinced me for everyday bilingual (English and Spanish) writing on a standard laptop. I didn't want to throw away my regular keyboards, nor did I want to spend years memorizing a completely new shorthand language. As a linguist, I spent several months designing a complementary approach from first principles.
 
-I didn't want to throw away my regular keyboards, nor did I want to spend years memorizing a completely new shorthand language. As a linguist, I spent several months designing a complementary approach from first principles.
-
-Meet **QwertyChords**. It turns any standard keyboard you already own (`$0` extra hardware) into a layered instrument—with **no manual mode switching** required, and **14 optional levels** you can adopt at your own pace.
-
-Before building QwertyChords, I considered the available options—all of them admirable projects built by talented developers—but none of them quite convinced me for everyday bilingual (English and Spanish) writing on a standard laptop:
+Meet **QwertyChords**. It preservers your years of practicing QWERTY but turning  any standard keyboard you already own (`$0` extra hardware) into a layered instrument—with **no manual mode switching** required, and **14 optional levels** you can adopt at your own pace.
 
 | System | Extra Hardware | Core Approach | Strength & How It Compares to QwertyChords |
 | :--- | :---: | :--- | :--- |
@@ -25,25 +21,28 @@ Before building QwertyChords, I considered the available options—all of them a
 | **ZipChord** | None | Custom chord shortcuts over normal typing (Windows) | Lightweight and great for personal shortcut lists; QwertyChords adds a cross-platform bilingual dictionary, sentence-context ranking, and staged learning levels. |
 | **Kanata / QMK** | Programmable board (or software) | Key remapping, tap-hold keys, and firmware layers | Powerful foundation for keyboard ergonomics and custom layouts; QwertyChords complements that hardware layer (and maps cleanly onto split spacebars) rather than replacing it. |
 | **Espanso** | None | Sequential text triggers (such as `:sig`) | Reliable and fast for template and snippet expansion; QwertyChords focuses on simultaneous multi-key chords for running prose while keeping sequential triggers compatible. |
+| **CharaChorder** | Dedicated board recommended | Reduce the work of the fingers by taping in 3D | Each finger has four possible keys thah can be pressed. It have a special QWERTY keyboaord that uses arbitrary chords, as Plover. |
 
 ---
 
 ## How It Works in 10 Seconds
 
-Notice you can still read this sentence effortlessly: *"Ths sntnc s stll cmpltly rdbl."* (**"This sentence is still completely readable."**)
+Notice you can still read this sentence effortlessly:
+
+> *"Ths sntnc s stll cmpltly rdbl."*
 
 Your brain recognizes words mostly from their **first letter** and their **consonants**. QwertyChords turns that natural reading skill into speed—here is that exact sentence, word by word:
 
 | Word | What you press | How it works |
 | :--- | :--- | :--- |
-| **`This `** | **`t` + `h` + `s`** *(together)* | `ChordL1` word chord: first letter + core consonants. Capitalizes at sentence start and adds an automatic space. |
-| **`sentence `** | **`s` + `n` + `t` + `c`** | First letter (`s`) + main consonants; vowels and the repeated `n` collapse automatically. |
-| **`is `** | **`i`, `s`, `Space`** *(or `Right Alt` + `i` at Level 7+)* | About the **`"s"`** above: pressing `s` alone just types the letter `s`, so short 2-letter words like *is* are typed normally in Standard QWERTY—or in one tap via `ChordL2` (`Right Alt` + `i`) once Level 7 unlocks. |
-| **`still `** | **`s` + `t` + `l`** | First letter (`s`) + `t` + `l`. Double `l` collapses automatically into one press. |
-| **`completely `** | **`c` + `m` + `p` + `l`** | Compresses 10 letters plus the trailing space into a single comfortable chord. |
+| **`This`** | **`t` + `h` + `s`** *(together)* | `ChordL1` word chord: first letter + core consonants. Capitalizes at sentence start and adds an automatic space. |
+| **`sentence`** | **`s` + `n` + `t` + `c`** | First letter (`s`) + main consonants; vowels and the repeated `n` collapse automatically. |
+| **`is`** | **`i`, `s`, `Space`** *(or `Right Alt` + `i` at Level 7+)* | About the **`"s"`** above: pressing `s` alone just types the letter `s`, so short 2-letter words like *is* are typed normally in Standard QWERTY—or in one tap via `ChordL2` (`Right Alt` + `i`) once Level 7 unlocks. |
+| **`still`** | **`s` + `t` + `l`** | First letter (`s`) + `t` + `l`. Double `l` collapses automatically into one press. |
+| **`completely`** | **`c` + `m` + `p` + `l`** | Compresses 10 letters plus the trailing space into a single comfortable chord. |
 | **`readable.`** | **`r` + `d` + `b` + `l`**, then **`.`** | First letter (`r`) + core consonants. Typing `.` next automatically tucks away the trailing space. |
 
-*(Want to add an ending like **`-ing`**, **`-ed`**, or **`-tion`/`-ción`**? From Level 8 onward, just add one right-hand punctuation key—e.g. `w + r + k + '` → **`working`**, or `e + d + c + ¡` on Spanish keyboards → **`educación`** with the accent automatically. To force a Spanish accent directly, tap **`´`** right before a chord: `´` then `t + r + m + n` → **`término`**.)*
+👉  *(Want to add an ending like **`-ing`**, **`-ed`**, or **`-tion`/`-ción`**? From Level 8 onward, just add one right-hand punctuation key—e.g. `w + r + k + '` → **`working`**, or `e + d + c + ¡` on Spanish keyboards → **`educación`** with the accent automatically. To force a Spanish accent directly, tap **`´`** right before a chord: `´` then `t + r + m + n` → **`término`**.)*
 
 ---
 
@@ -73,7 +72,8 @@ flowchart TD
 | **`ChordL1` (Word Chords)** | **QwertyChords** | **2–3 keys pressed together** *(up to 4 on mechanical boards)* | 4+ letter content words (~75% of characters in everyday writing) | Yes |
 | **`ChordL2` (Thumb Chords)** | **QwertyChords** | **Thumb key beside `Space`** + 1–3 keys *(Levels 5+)* | Top 2- and 3-letter words, common phrases (`I have`, `de la`), custom snippets, and prefixes (`un-`, `des-`) | Yes *(except prefixes)* |
 
-**Which thumb keys power `ChordL2`?**
+**Which thumb keys power `ChordL2`?
+
 * **Windows / Linux (standard layouts):** `Left Alt` + **`Spacebar`** + `Right Alt` *(Windows menu-bar activation is suppressed, and `Alt+Tab` / `Alt+F4` / `Alt+Arrows` continue working normally).*
 * **macOS:** `Left Option` + **`Spacebar`** + `Right Command` *(keeps `Left Command` 100% native so `Cmd+C`, `Cmd+V`, `Cmd+Z`, `Cmd+Tab`, and `Cmd+Q` never break).*
 * **International `AltGr` layouts (Spanish, Latin American, German, French):** Because `AltGr` (`Right Alt`) provides essential symbols like `@` and `€` on letter keys, the right thumb defaults to **`Right Ctrl` or `Menu`** instead. If you prefer using `AltGr` as your right thumb key, `Q` and `E` stay free for symbols (keeping words like *el*, *en*, and *es* in Standard QWERTY or on the left thumb), and `AltGr` + numbers/punctuation stays 100% untouched.
@@ -94,7 +94,7 @@ Every **`ChordL1`** word chord follows **five simple, spelling-based rules**—n
    * **Safety guardrails:** Reductions never shrink a chord below 3 keys (*part* stays `p + r + t`; *work* stays `w + r + k`) and never overwrite one of the 500 most common words (*word* keeps `w + r + d`, so *world* cannot shorten to it; *would* keeps `w + l + d`; *which* protects `w + c + h` from *watch*).
 5. **Add a vowel or accent anytime to separate twins.** Including a root or ending vowel filters instantly without changing rules (*plan* vs. *plane*, *costa* vs. *costo*, *beat* vs. *bate*). In Spanish, tapping **`´`** right before a chord picks the accented version (*término*), and from Level 8 onward the past-tense suffix key picks *terminó*.
 
-*(Pressing the remaining letters in any order after the first letter works seamlessly when you strike them simultaneously—if two keys land nearly at the exact same instant, local sentence context picks the best fit.)*
+👉 *(Pressing the remaining letters in any order after the first letter works seamlessly when you strike them simultaneously—if two keys land nearly at the exact same instant, local sentence context picks the best fit.)*
 
 ---
 
@@ -116,7 +116,7 @@ To make sure you **never have to memorize `ChordL1` chords twice**, you pick you
 | **Standard QWERTY** *(Recommended)* | Zero Day-1 speed drop · works identically on every laptop, office, or borrowed keyboard · familiar left/right balance during Standard QWERTY typing (`~60% / 40%`). | Left hand works harder on `ChordL1` chords (`~64%–67%` left) · slightly more awkward 3-key chords (`~6%–11%` in rule checks). |
 | **Optional 4-Key Swap (`E ↔ K`, `R ↔ J`)** | Evens out `ChordL1` chords nicely (`~53%–54%` left / `~46%–47%` right) · cuts awkward 3-key chords roughly in half (`~3%–5%`) · keeps 22 letters and `Ctrl+Z/X/C/V` unchanged. | Takes ~10–20 hours to re-adjust Standard QWERTY typing · shifts full-word normal typing to be **right-heavy** (`~57%–58%` right, because `E` is so frequent) · requires turning the remap on whenever you switch computers. |
 
-*On a regular keyboard, your three `ChordL2` thumb keys are **`Left Alt`**, **`Spacebar`**, and **`Right Alt` (`AltGr`)** (or `Left Option`, `Spacebar`, and `Right Command` on Mac; `Right Ctrl`/`Menu` when preserving `AltGr` symbols). Already own a keyboard with a physically split 3-button spacebar that puts those exact three keys right under your resting thumbs? You can enable it during initial setup so your thumb distance never needs to change later.*
+👉  *On a regular keyboard, your three `ChordL2` thumb keys are **`Left Alt`**, **`Spacebar`**, and **`Right Alt` (`AltGr`)** (or `Left Option`, `Spacebar`, and `Right Command` on Mac; `Right Ctrl`/`Menu` when preserving `AltGr` symbols). Already own a keyboard with a physically split 3-button spacebar that puts those exact three keys right under your resting thumbs? You can enable it during initial setup so your thumb distance never needs to change later.*
 
 ### Start at Level 1 (Recommended) — Or Jump Directly to Any Level
 
@@ -127,6 +127,7 @@ To make sure you **never have to memorize `ChordL1` chords twice**, you pick you
 ### Organic Upgrades Without Unlearning
 
 Every level strictly **adds** options—nothing you learned before breaks:
+
 * **Standard QWERTY** and every earlier **`ChordL1`** chord continue producing the exact same result at every higher level.
 * **`Tab` / `Shift+Tab`** cycling for rare close ties (introduced at Level 3) keeps working forever, even after Level 8 adds direct one-tap `#1–#4` suffix-key picks.
 * **`ChordL2` thumb chords don't conflict with earlier habits:** Because 1–3 letter words are kept out of `ChordL1` at Levels 1–4, adding them to the thumb keys at Levels 5 and 7 never overwrites an old chord. Typing *the* or *de* normally continues to work while one-stroke thumb taps take over naturally. *(Upgrading later from `Alt` / `AltGr` to a physical split spacebar keeps every chord identical, changing only how far inward your thumb rests.)*
@@ -150,7 +151,7 @@ Every level strictly **adds** options—nothing you learned before breaks:
 | | **13** | **Full Compound Words** | Smoothly chains prefix + root + suffix, plus shareable topic/bilingual word packs | Handles dense technical & bilingual writing | Specialist plateau | **`~225–240 WPM`** |
 | | **14** | **Grandmaster** | Deep 200–400+ phrase library tuned for reflex-paced writing on familiar topics | Shrinks leftover Standard QWERTY typing to a tiny fraction | **Plateau #4 (Expert)** | **`~240–260+ WPM`** |
 
-*\*Speed numbers are analytical estimates based on an 80 WPM starting typist and measured word-length shares—not guaranteed results. Actual real-world speed depends on practice and cognitive pace, and Pro Tier ceilings (Levels 8–14) remain unverified until live user studies run.*
+👉  *\*Speed numbers are analytical estimates based on an 80 WPM starting typist and measured word-length shares—not guaranteed results. Actual real-world speed depends on practice and cognitive pace, and Pro Tier ceilings (Levels 8–14) remain unverified until live user studies run.*
 
 ---
 
