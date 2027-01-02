@@ -1,178 +1,186 @@
 # QwertyChords
 
-**"Start easy, improve as you will."** — *Orthographic chording on any `$0` stock QWERTY keyboard, with zero Day-1 productivity drop (Level 1 begins in pure sequential QWERTY and every level keeps a 100% sequential safety net).*
+**"Start easy, improve as you will."**
 
-> **Language & Design Note:** QwertyChords was initially conceived in Spanish and shares one pure-Rust core engine across modular language profiles (`en` and `es` today, extensible to others). This README reflects the reconciled architecture baseline in [`docs/reconciliationAudit/final_report.md`](./docs/reconciliationAudit/final_report.md).
->
-> **Status:** Specification and verification-suite phase (`0` lines of production Rust/TypeScript/Python compiler code exist yet). Quantitative claims are tagged as **`[Empirically Measured]`**, **`[Modeled / Analytical Estimate]`**, or **`[Engineering Target]`**.
+**QwertyChords** lets you type faster on any regular laptop or desktop keyboard by pressing a word's main letters together—like playing a simple chord on a piano—while keeping normal typing, your Spacebar, and every keyboard shortcut completely intact.
 
----
-
-## Why QwertyChords Exists
-
-For years, I searched for a way past my typing speed plateau—moving from touch-typing QWERTY to Dvorak, and eventually discovering stenography. Dedicated steno achieves remarkable speeds, yet it demands specialized hardware and hundreds of hours memorizing abstract phonetic theory before becoming usable for daily work.
-
-I did not want to abandon standard laptop keyboards, nor lose productivity on Day 1. As a linguist, I designed **QwertyChords (`QC`)**: a hybrid, strictly orthographic input system built around **logical spelling rules**, **musical thumb and chord geometry**, and **14 permanent opt-in progression levels**—so you can stop at whichever plateau feels comfortable and leave every higher-level key completely untouched.
-
-### Prior-Art Positioning
-
-| System | Hardware | Core Input Model | Primary Niche |
-| :--- | :--- | :--- | :--- |
-| **QwertyChords (`QC`)** | Any `$0` stock `2KRO` laptop or `NKRO` board | Orthographic `4+` `CL1` chords + Virtual 3-Split `CL2` + `P3` local N-gram/POS LM | Bilingual (`en`/`es`) daily typing with `14` permanent `level_cap` plateaus and Native OS IMEs |
-| **Plover / Stenography** | Dedicated steno machine (or NKRO board) | Phonetic steno theory & thousands of briefs | Verbatim `300+ WPM` unseen dictation after `1,500–3,000+` practice hours |
-| **ZipChord** | Stock keyboard (Windows) | User-defined arbitrary chord shortcuts | Lightweight shortcut-driven chord expansion |
-| **Kanata / QMK** | Programmable firmware or remapper | Low-level key remaps, tap-hold, and layers | Custom keyboard ergonomics and firmware layers |
-| **Espanso** | Any OS | Sequential text trigger strings (`:sig`) | Explicit snippet and template expansion |
+> Built for **English** and **Spanish** (with a design that adapts to more languages). Today the repository holds the complete design specifications, research notes, and verification scripts—production app code has not been written yet.
 
 ---
 
-## The 3-Paradigm Speed Model & Virtual 3-Split Thumb Hierarchy
+## The Need for QwertyChords
 
-QwertyChords does **not** force every word into a consonant chord. It blends three complementary paradigms inside one engine, separating `CL2` phrases and short words onto the thumb keys flanking `Space` (**Virtual 3-Split**: `SB-L` / `SB-C` / `SB-R`) so **`Space` always stays a pure, zero-lag word delimiter**:
+For years, I looked for ways to break past my typing speed plateau. I went from refining my touch-typing on QWERTY to learning Dvorak, and eventually discovered stenography. While steno offers remarkable speed, traditional steno systems are separate ecosystems: they generally ask for dedicated hardware and hundreds of hours learning a phonetic shorthand system before becoming comfortable for everyday work.
 
-```mermaid
-flowchart LR
-    QQ["<b>QQ: Sequential QWERTY</b><br/>1–3 char words (L1–L4), URLs,<br/>code & pure Space delimiter"]
-    CL1["<b>CL1: Direct Word Chords</b><br/>4+ char content words (74.5%–78.5% chars)<br/>2–3 keys (up to 4 NKRO) + P3 LM"]
-    SBL["<b>SB-L Thumb Bank (L5+)</b><br/>+1: Top ~26 3-char words<br/>+2: Phrases & abbr. · +3: Custom · Tap: Undo"]
-    SBR["<b>SB-R Thumb Bank (L7+)</b><br/>+1: Top ~20–24 2-char words<br/>+2: Bound prefixes (L9+)"]
+I didn't want to throw away my regular keyboards, nor did I want to spend years memorizing a completely new shorthand language. As a linguist, I spent several months designing a complementary approach from first principles.
 
-    QQ -->|"Word-start 2–3 key<br/>simultaneous chord"| CL1
-    QQ -->|"Hold SB-L + keys"| SBL
-    QQ -->|"Hold SB-R + keys"| SBR
-```
+Meet **QwertyChords**. It turns any standard keyboard you already own (`$0` extra hardware) into a layered instrument—with **no manual mode switching** required, and **14 optional levels** you can adopt at your own pace.
 
-| Paradigm / Trigger | OS Mapping (Win/Linux · macOS) | Scope | Auto-Space | Key Guarantee |
-| :--- | :--- | :--- | :---: | :--- |
-| **`QQ`** *(Sequential)* | Standard keys + **`SB-C` (`Space`)** | `1–3` char words (`L1–L4`), URLs, code, unfamiliar names, punctuation | Manual | `0 ms` buffering lag; **`Space` never triggers `CL2` or mutates Rank `#1`** |
-| **`CL1`** *(Direct Chords)* | Simultaneous `2–3` key chords *(up to `4` in `NKRO`)* | `4+` char content words (`74.5%–78.5%` of prose chars incl. space) | Yes (`LSA`) | Unified normalized key (`K1` + consonants + optional vowels), ranked by `P3` |
-| **`SB-L` solo tap** *(L5+)* | `Left Alt` · **`Left Option`** | **Whole-Chord Undo** (reverts last `CL1`/`CL2` atomically) | — | Mirrors `Ctrl+Z` inside `SB`; `VK_NONAME` suppresses Win menu focus |
-| **`SB-L` + 1 key** *(L5+)* | `Left Alt` · **`Left Option`** | Top `~26` **3-char words** (`the, and, for` / `que, con, los`) | Yes (`LSA`) | Zero rollover clash with `CL1`; `Alt+Tab`/`Alt+F4` pass through |
-| **`SB-L` + 2 keys** *(L6+)* | `Left Alt` · **`Left Option`** | Top `50–150` **2-word phrases & abbreviations** (`of the`, `I have`, `BRB`, `de la`, `en el`) | Yes (`LSA`) | User-customizable via `.jsonl` packs |
-| **`SB-L` + 3 keys** *(L10+)* | `Left Alt` · **`Left Option`** | Unlimited **custom phrases & domain macros** | Yes (`LSA`) | Shareable `.jsonl` import/export |
-| **`SB-R` + 1 key** *(L7+)* | `Right Alt` *(or `Right Ctrl`/`Menu` on `AltGr`)* · **`Right Cmd`** | Top `~20–24` **2-char words** (`of, to, in, is` / `de, la, en, es`) | Yes (`LSA`) | `Left Cmd` stays 100% native on macOS; `AltGr` protected on international layouts |
-| **`SB-R` + 2 keys** *(L9+)* | `Right Alt` *(or `Right Ctrl`/`Menu` on `AltGr`)* · **`Right Cmd`** | **Zero-space bound prefixes** (`un-, in-, re-, pre-, dis-` / `des-, in-, re-, pre-`) | No (bound) | `P3` allomorphic assimilation (`in-` + `posible` → `imposible`) |
-| **`R-Op1–4`** *(L8+)* | Role-based non-dead punctuation presets | **Hold w/ `CL1`:** Suffix · **Bar open (`L8+`):** `#1–#4` pick · **Tap:** Punct | Snap (`LSA`) | `,` and `.` stay pure punctuation; `H` and `Ñ` stay pure Spanish letters |
+Before building QwertyChords, I considered the available options—all of them admirable projects built by talented developers—but none of them quite convinced me for everyday bilingual (English and Spanish) writing on a standard laptop:
 
-> **International `AltGr` Shield & JIS Note:** On Linux XKB, **`26/26` letter keys** carry level-3 `AltGr` symbols on `es`, `latam`, `de`, and `fr` (`q→@`, `e→€`), and Windows `ISO-ES` maps `AltGr+E → €` against Spanish `el`, `en`, `es` (`[Empirically Measured]`, [`test_ergonomics_qwerty.py`](./docs/reconciliationAudit/tests/test_ergonomics_qwerty.py)). On `AltGr` layouts, `SB-R` defaults to **`Right Ctrl` or `Menu`**; if you explicitly keep `SB-R = AltGr`, `Q` and `E` are excluded from `SB-R+1` (`el/en/es` stay on `QQ`/`SB-L`), `AltGr + number/punctuation` stays 100% native, and per-letter pass-through toggles are exposed. JIS keyboards map to `Muhenkan / Space / Henkan`.
-
-> **Permanent `level_cap` & Monotonic Superset Invariants:** At Level `N`, **every key assigned strictly to Levels `> N` passes straight through to the OS untouched**—at `L1–L4`, `Left Alt`, `Right Alt`, and all right-hand punctuation stay 100% OS-native (`Tab`/`Shift+Tab` is intercepted only while an `L3+` low-confidence status bar is unfolded and yields to open IDE/browser autocomplete popups). Advancing `N → N+1` is strictly additive (`Level N ⊂ Level N+1`): learned chords and `Tab` cycling stay valid at every higher level.
+| System | Extra Hardware | Core Approach | Strength & How It Compares to QwertyChords |
+| :--- | :---: | :--- | :--- |
+| **QwertyChords** | None (`$0`) | Spelling-based `ChordL1` word chords + `ChordL2` thumb chords over Standard QWERTY | Built specifically for bilingual English/Spanish daily typing with gradual 14-level onboarding and zero Day-1 drop. |
+| **Plover / Stenography** | Dedicated board recommended | Phonetic steno theory & comprehensive briefs | Unmatched for verbatim 300+ WPM dictation once learned; QwertyChords aims for a gentler, spelling-based curve on stock laptops instead. |
+| **ZipChord** | None | Custom chord shortcuts over normal typing (Windows) | Lightweight and great for personal shortcut lists; QwertyChords adds a cross-platform bilingual dictionary, sentence-context ranking, and staged learning levels. |
+| **Kanata / QMK** | Programmable board (or software) | Key remapping, tap-hold keys, and firmware layers | Powerful foundation for keyboard ergonomics and custom layouts; QwertyChords complements that hardware layer (and maps cleanly onto split spacebars) rather than replacing it. |
+| **Espanso** | None | Sequential text triggers (such as `:sig`) | Reliable and fast for template and snippet expansion; QwertyChords focuses on simultaneous multi-key chords for running prose while keeping sequential triggers compatible. |
 
 ---
 
 ## How It Works in 10 Seconds
 
-Read this sentence: *"Ths sntnc s stll cmpltly rdbl."*
+Notice you can still read this sentence effortlessly: *"Ths sntnc s stll cmpltly rdbl."* (**"This sentence is still completely readable."**)
 
-Your brain recognizes words largely by their **initial letter** and **consonant frame**. By leaving `1–3` letter words in `QQ` (or thumb banks `SB-L+1`/`SB-R+1`), `CL1` focuses strictly on `4+` content words where compression pays off:
+Your brain recognizes words mostly from their **first letter** and their **consonants**. QwertyChords turns that natural reading skill into speed—here is that exact sentence, word by word:
 
-| What you press | What appears on screen | Why it feels natural |
+| Word | What you press | How it works |
 | :--- | :--- | :--- |
-| **`w` + `k`** *(then `Space`)* | **`week `** | `CL1` outputs Rank `#1` immediately; `Space` **always** commits & inserts a space. |
-| **`p` + `l` + `n` + `e`** | **`plane`** | Add terminal vowel `e` to separate *plane* from *plan* (`pln`). |
-| **`w` + `r` + `k` + `R-Op2`** *(L8+)* | **`working`** | Unified Progressive suffix (`-ing` / `-ando` / `-iendo`) on a non-dead right-hand punctuation key. |
-| **`e` + `d` + `c` + `R-Op4`** *(L8+)* | **`education`** / **`educación`** | Unified Nominalizer (`-tion` / `-ment` / `-ción`) with automatic Unicode diacritics in Spanish. |
-| **`´` then `t` + `r` + `m` + `n`** | **`término`** | Pre-chord acute flag (`Bit 45`) picks the accented esdrújula; `trmn + R-Op3` picks **`terminó`**. |
-| **`SB-L` + `i` + `v`** *(L6+)* | **`I have `** | Thumb-anchored `CL2` phrase—zero conflict with `Space` typing (`SB-C`). |
+| **`This `** | **`t` + `h` + `s`** *(together)* | `ChordL1` word chord: first letter + core consonants. Capitalizes at sentence start and adds an automatic space. |
+| **`sentence `** | **`s` + `n` + `t` + `c`** | First letter (`s`) + main consonants; vowels and the repeated `n` collapse automatically. |
+| **`is `** | **`i`, `s`, `Space`** *(or `Right Alt` + `i` at Level 7+)* | About the **`"s"`** above: pressing `s` alone just types the letter `s`, so short 2-letter words like *is* are typed normally in Standard QWERTY—or in one tap via `ChordL2` (`Right Alt` + `i`) once Level 7 unlocks. |
+| **`still `** | **`s` + `t` + `l`** | First letter (`s`) + `t` + `l`. Double `l` collapses automatically into one press. |
+| **`completely `** | **`c` + `m` + `p` + `l`** | Compresses 10 letters plus the trailing space into a single comfortable chord. |
+| **`readable.`** | **`r` + `d` + `b` + `l`**, then **`.`** | First letter (`r`) + core consonants. Typing `.` next automatically tucks away the trailing space. |
 
-**Role-Based Right-Hand Operators (`R-Op1–4`, `L8+`):** Rather than hardcoding US scan codes (which collided with letters/dead keys on `5/6` layouts), presets map **1 Operator = 1 Morpheme Family** (`Plural`, `Progressive`, `Past`, `Nominalizer`) onto non-dead punctuation (`6/6` zero letter/dead/`,.` conflicts against hand-encoded maps, `[Empirically Measured]`):
-* `US-ANSI`: `[; ' [ ]]` · `ISO-ES`: `[+ - ' ¡]` · `LATAM`: `[+ { } -]` · `AZERTY`: `` `[) = $ *]` `` · `QWERTZ`: `[+ # - <]` *(note: `<` is left-hand; XKB `de(basic)` has only `3` right-hand candidates)* · `Dvorak`: `[- = / \]`.
-
----
-
-## Zero-Switch Input Physics (`P1 → P2 → P3`)
-
-Earlier drafts relied on a single scalar `overlapThresholdMs` timer (`25 ms`), which misfires constantly during normal `30–80 ms` alternating-hand rollover (`th`, `in`, `er`, `de`, `la`). QwertyChords replaces it with a **3-phase pipeline**:
-
-1. **`P1` — Key Hygiene:** Microsecond timestamps, ignores injected events (`LLKHF_INJECTED`, etc.), triggers word boundaries strictly on **`Space↓`**, snapshots **`DHM` (`dirty_held_mask`)** so keys held across a word boundary never bleed into the next word, tags `SB-L`/`SB-R`, and enforces a `4,000 ms` stuck-key watchdog back to `QQ`.
-2. **`P2` — Word-Start Gate & Dual-Edge Impulse:** Evaluates `CL1` only at a clean word start with `DHM` clear, enforcing calibrated `Δt_down ≤ onset_cap`, `shared_hold_ratio ≥ 0.65`, `Δt_up ≤ 36 ms + 0.5 · poll_ms`, and **Whole-Word Release Coherence** (`K3↓ ≤ K1↑`). In Native IME / Browser pre-edit mode, `K1`/`K2` echo immediately into the underlined composition string for **`0 ms` perceived `KeyDown` lag**.
-   * *Synthetic Rollover Check (`[Modeled / Analytical Estimate]`, [`test_kinematics_rollover.py`](./docs/reconciliationAudit/tests/test_kinematics_rollover.py), `seed=42`):* Modeled `QQ` false-positive misfires drop from `9.90%–57.65%` (original `25 ms` rule) to **`0.00%–0.03%`** at `60–120 WPM` across `1000 Hz`, `125 Hz`, and `~67 Hz` polling *(gate parameters tuned after an initial run failed; `120 WPM` on `~67 Hz` BT shows a `74.25%` chord recall caveat unless `onset_cap` widens to `~36 ms`; real-typist `< 0.5%` FP is the Phase 1 exit gate)*.
-3. **`P3` — Local Context, Waiting Mode & Collapsed Status Bar:**
-   * A **pruned statistical 3-gram + POS LM** (`2–15 MB` RAM, `< 0.5 ms` CPU `[Engineering Target]`) uses forward-only context (`w_{i-2}, w_{i-1} → w_i`) inside uncommitted pre-edit—never silently rewriting already-committed words by default.
-   * **Simultaneous jitter union (`< 12 ms`):** Only when `|t(K1) - t(K2)| < 12 ms` are both `(K1, mask)` and `(K2, mask)` candidates unioned and ranked by `P3`.
-   * **Zero-Match "Waiting Mode":** Never injects raw consonant garbage. Unmatched chords stay inside the underlined IME pre-edit so you can add a vowel, refine the chord, or press `Esc` to drop into `QQ`.
-   * **Collapsed 1-Line Status Bar:** Unfolds only on residual low-confidence ties (`~3–5%` target). At **`L3+`**, **`Tab` / `Shift+Tab`** cycles candidates *only while unfolded* (yielding to IDE/browser autocomplete popups). At **`L8+`**, **`R-Op1–4`** add one-tap `#1–#4` direct picks **alongside** `Tab`/`Shift+Tab` (never replacing learned tie-breaking muscle memory). *(`Space`-cycle exists strictly as an opt-in preference for unfolded low-confidence ties, never overriding Rank `#1`.)*
-   * **Global OFF Purity:** When `QC` is OFF, `Space` has `0` interception (`100%` pass-through; optional *"Macros-Only (`SB-L + 3`)"* toggle available).
+*(Want to add an ending like **`-ing`**, **`-ed`**, or **`-tion`/`-ción`**? From Level 8 onward, just add one right-hand punctuation key—e.g. `w + r + k + '` → **`working`**, or `e + d + c + ¡` on Spanish keyboards → **`educación`** with the accent automatically. To force a Spanish accent directly, tap **`´`** right before a chord: `´` then `t + r + m + n` → **`término`**.)*
 
 ---
 
-## The 5 Executable Core Rules (`CL1`)
+## Core Principles: Standard QWERTY + QwertyChords (`ChordL1` & `ChordL2`)
 
-Every `CL1` chord obeys five deterministic laws verified as reference code (`16 PASS / 0 FAIL / 2 SPEC` in [`test_lexicon_accuracy_and_savings.py`](./docs/reconciliationAudit/tests/test_lexicon_accuracy_and_savings.py)):
+You do **not** switch between modes. You stay in **Standard QWERTY** at all times, and **the QwertyChords system** adds two seamless layers right on top—**`ChordL1`** and **`ChordL2`**—while leaving your **Spacebar** as a pure, zero-delay word separator:
 
-1. **Law 1 — Initial Anchor Invariance:** `K1` must be the word's true first grapheme (`a–z`, `ñ`). Bound prefixes (`SB-R+2`) split morphologically (`des|afortunad|amente` keeps root `K1 = 'a'`). Ergonomic compiler pruning **never drops `K1`** (*azúcar* resolves to **`aur`** or **`acr`**, never dropping `a`).
-2. **Law 2 — Unified `4+` Normalized Key:** Words of `1–3` letters bypass `CL1`. Words of `4+` letters encode `K1` + unordered root consonant bits (`Bits 8–34`) + optional positional vowels (`Bits 35–44`), targeting **`2–3` keys** on `2KRO` (up to `4` keys on `NKRO`, tolerating `5+` keys gracefully).
-3. **Law 3 — Automatic Idempotency:** Adjacent geminates and repeated consonants collapse into one bit (*hello* → `hl`, *thought* → **`thg`**; a duplicate `t` collapses automatically).
-4. **Law 4 — Canonical Rightmost Elision + Top-500 Zipf Guardrail:** For skeletons longer than `3` keys, drop the **rightmost** elidable sonorant/glide (`l, r, m, n` in ES; `l, r, m, n, w, y` in EN): *important* (`imprt →` **`impt`**), *problem* (`prblm →` **`prbl`**), *trabajo* (`trbj →` **`tbj`**), *empezar* (`empzr →` **`empz`**). Never elide below `3` keys, and never emit a Tier 2 elision that collides with a **Top-500 Tier 1 unordered `(K1, body_set)` key** (*world* eliding to `wrd` is blocked by Top-500 *word*, while `wld` stays owned by *would*; *watch* alias `wch` is blocked by Top-500 *which*).
-5. **Law 5 — Positional Vowel & Pre-Chord Acute Filtering:** Adding a nuclear/first vowel (`Bits 35–39`), terminal vowel (`Bits 40–44`), or pre-chord `´` acute flag (`Bit 45`) filters candidates in a **single bitwise AND + compare** (Spanish `csta` matches *costa* and rejects *casto*; `costa` ≠ `casto`; `beat` ≠ `bate`).
+```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 280, "padding": 16}} }%%
+flowchart TD
+    QWERTY["Standard QWERTY (Base)\n1-3 letter words, names,\ncode, and pure Spacebar"]
+
+    subgraph QCSYS["QwertyChords System"]
+        CH1["ChordL1 (Word Chords)\n4+ letter content words\n(~75% of everyday text)"]
+        CH2["ChordL2 (Thumb Chords)\nLeft & Right thumb keys\nfor short words & phrases"]
+        UNDO["One-Tap Undo\nTap Left Alt alone\nto revert the last chord"]
+    end
+
+    QWERTY -->|"Press 2-3 keys together"| CH1
+    QWERTY -->|"Hold Left/Right thumb"| CH2
+    CH2 -.->|"Tap Left thumb alone"| UNDO
+```
+
+| Layer | Belongs To | Which Keys You Use | What It Covers | Automatic Space? |
+| :--- | :--- | :--- | :--- | :---: |
+| **Standard QWERTY** | Normal keyboard *(untouched)* | Regular keys + **`Space`** | 1–3 letter words (at Levels 1–4), URLs, code, unfamiliar names, and punctuation | Manual (never delayed) |
+| **`ChordL1` (Word Chords)** | **QwertyChords** | **2–3 keys pressed together** *(up to 4 on mechanical boards)* | 4+ letter content words (~75% of characters in everyday writing) | Yes |
+| **`ChordL2` (Thumb Chords)** | **QwertyChords** | **Thumb key beside `Space`** + 1–3 keys *(Levels 5+)* | Top 2- and 3-letter words, common phrases (`I have`, `de la`), custom snippets, and prefixes (`un-`, `des-`) | Yes *(except prefixes)* |
+
+**Which thumb keys power `ChordL2`?**
+* **Windows / Linux (standard layouts):** `Left Alt` + **`Spacebar`** + `Right Alt` *(Windows menu-bar activation is suppressed, and `Alt+Tab` / `Alt+F4` / `Alt+Arrows` continue working normally).*
+* **macOS:** `Left Option` + **`Spacebar`** + `Right Command` *(keeps `Left Command` 100% native so `Cmd+C`, `Cmd+V`, `Cmd+Z`, `Cmd+Tab`, and `Cmd+Q` never break).*
+* **International `AltGr` layouts (Spanish, Latin American, German, French):** Because `AltGr` (`Right Alt`) provides essential symbols like `@` and `€` on letter keys, the right thumb defaults to **`Right Ctrl` or `Menu`** instead. If you prefer using `AltGr` as your right thumb key, `Q` and `E` stay free for symbols (keeping words like *el*, *en*, and *es* in Standard QWERTY or on the left thumb), and `AltGr` + numbers/punctuation stays 100% untouched.
+* **Japanese keyboards:** `Muhenkan` + **`Spacebar`** + `Henkan`.
+
+> **Spacebar Promise:** By default, pressing `Space` after any `ChordL1` chord **always** accepts the displayed word and inserts a space. It never secretly swaps the top word behind your back.
 
 ---
 
-## 14-Level Progressive Routine (`level_cap` Plateaus)
+## The 5 Core Rules
 
-Rather than exposing every layer on Day 1, QwertyChords follows **two complementary learning curves**: (1) logical progression across **14 permanent `level_cap` plateaus**, and (2) optional customization and `.jsonl` pack sharing.
+Every **`ChordL1`** word chord follows **five simple, spelling-based rules**—no guesswork and no phonetic tricks:
 
-### Onboarding Choices (`Level 1` — Never Memorize Chords Twice)
+1. **Always include the first letter.** The chord must keep the word's real first letter (vowel or consonant). That cleanly separates close pairs like **`r + d`** (*read*) vs. **`d + r`** (*dear*), and keeps initial vowels anchored in words like **`o + p + n`** (*open*) or Spanish **`a + m + g`** (*amigo*). When you add a prefix using the right thumb key in `ChordL2`, the root still keeps its own first letter (for example, `in-` + **`p + s + b`** for *impossible* / *imposible* anchors on **`p`**).
+2. **Focus chords on 4+ letter words (2–3 keys).** Very short words (1–3 letters) stay in Standard QWERTY (or move to one-tap `ChordL2` thumb chords at Levels 5 and 7). Longer words use the first letter plus 1–3 main consonants, staying comfortable on standard laptop keyboards.
+3. **Repeated letters collapse automatically.** Double consonants and repeated letters only need to be pressed once: *hello* → **`h + l`**, *correr* → **`c + r`**, *thought* → **`t + h + g`** (you never need a second `t`).
+4. **Skip the rightmost soft consonant when a chord gets crowded.** In skeletons longer than 3 keys, you may drop the rightmost soft consonant (`l, r, m, n` in Spanish; `l, r, m, n, w, y` in English): *important* → **`i + m + p + t`**, *problem* → **`p + r + b + l`**, *trabajo* → **`t + b + j`**, *empezar* → **`e + m + p + z`**.
+   * **Safety guardrails:** Reductions never shrink a chord below 3 keys (*part* stays `p + r + t`; *work* stays `w + r + k`) and never overwrite one of the 500 most common words (*word* keeps `w + r + d`, so *world* cannot shorten to it; *would* keeps `w + l + d`; *which* protects `w + c + h` from *watch*).
+5. **Add a vowel or accent anytime to separate twins.** Including a root or ending vowel filters instantly without changing rules (*plan* vs. *plane*, *costa* vs. *costo*, *beat* vs. *bate*). In Spanish, tapping **`´`** right before a chord picks the accented version (*término*), and from Level 8 onward the past-tense suffix key picks *terminó*.
 
-Because memorizing spatial chord shapes twice wastes months of practice, **layout and hardware track choices happen once at Day-1 Onboarding (`L1`)** (switching later in `Preferences` remains possible behind an explicit **Muscle-Memory Reset Warning**):
+*(Pressing the remaining letters in any order after the first letter works seamlessly when you strike them simultaneously—if two keys land nearly at the exact same instant, local sentence context picks the best fit.)*
 
-| Track (`L1` Onboarding) | Advantages | Disadvantages |
+---
+
+## Learning QwertyChords Through 14 Levels
+
+Think of QwertyChords like learning an instrument, except your everyday typing keeps working smoothly from the very first minute. You follow **two natural paths**: progressing gently through **14 optional levels**, and customizing your own phrases or sharing packs with others whenever you want. **The higher the level you reach, the more words, phrases, and endings compress into single strikes—unlocking higher typing speeds**—while letting you stop comfortably wherever you like:
+
+| Level Range | What You Use | Estimated Speed (`80 WPM` Base)* |
+| :--- | :--- | :---: |
+| **Levels 1–7** *(Everyday Tier)* | Any regular `$0` laptop keyboard (`ChordL1` word chords + `ChordL2` thumb words & phrases) | **`80` → `~155–165 WPM`** |
+| **Levels 8–14** *(Pro Tier)* | Suffix keys, prefixes, custom phrase libraries, plus optional mechanical & split-spacebar hardware | **`~170` → `240–260+ WPM`** *(est.)* |
+
+### One-Time Setup Choice: Keep Standard QWERTY or Try the 4-Key Swap
+
+To make sure you **never have to memorize `ChordL1` chords twice**, you pick your keyboard layout **once during initial setup** (changing it later in Preferences is still allowed, with a clear muscle-memory reset warning):
+
+| Layout Choice at Setup | Advantages | Disadvantages |
 | :--- | :--- | :--- |
-| **`Stock QWERTY`** *(Recommended Default)* | `0%` Day-1 speed drop · works unchanged on any laptop, office, or borrowed keyboard · preserves `QQ` left/right prose familiarity (`61.8/38.2%` EN, `59.8/40.2%` ES). | Unbalanced `CL1` skeletons (`64.1/35.9%` EN, `67.2/32.8%` ES) · higher `≤ 3k` posture conflicts (`10.9%` EN, `6.1%` ES). |
-| **`QC-4` (`E↔K, R↔J`)** *(Opt-In Chord-Balanced)* | Balanced `CL1` skeletons (`53.8/46.2%` EN, `53.3/46.7%` ES) · halves `≤ 3k` posture conflicts (`5.1%` EN, `3.4%` ES) while leaving `22` letters and `Ctrl+Z/X/C/V` fixed. | Temporary `~10–20 hr` `QQ` adaptation dip · flips full-word `QQ` prose right-heavy (`41.7/58.3%` EN, `42.7/57.3%` ES) · requires active remap on other machines. |
+| **Standard QWERTY** *(Recommended)* | Zero Day-1 speed drop · works identically on every laptop, office, or borrowed keyboard · familiar left/right balance during Standard QWERTY typing (`~60% / 40%`). | Left hand works harder on `ChordL1` chords (`~64%–67%` left) · slightly more awkward 3-key chords (`~6%–11%` in rule checks). |
+| **Optional 4-Key Swap (`E ↔ K`, `R ↔ J`)** | Evens out `ChordL1` chords nicely (`~53%–54%` left / `~46%–47%` right) · cuts awkward 3-key chords roughly in half (`~3%–5%`) · keeps 22 letters and `Ctrl+Z/X/C/V` unchanged. | Takes ~10–20 hours to re-adjust Standard QWERTY typing · shifts full-word normal typing to be **right-heavy** (`~57%–58%` right, because `E` is so frequent) · requires turning the remap on whenever you switch computers. |
 
-*Already own a physical QMK/VIA 3-switch split-spacebar keyboard (`2.25u + 1.25u + 2.75u`)? Bind it at `L1` Onboarding so you never adapt thumb distance later.*
+*On a regular keyboard, your three `ChordL2` thumb keys are **`Left Alt`**, **`Spacebar`**, and **`Right Alt` (`AltGr`)** (or `Left Option`, `Spacebar`, and `Right Command` on Mac; `Right Ctrl`/`Menu` when preserving `AltGr` symbols). Already own a keyboard with a physically split 3-button spacebar that puts those exact three keys right under your resting thumbs? You can enable it during initial setup so your thumb distance never needs to change later.*
 
-### Start at Level 1 (Recommended) — Or Jump to Any Level `X`
+### Start at Level 1 (Recommended) — Or Jump Directly to Any Level
 
-* **Start at `L1` *(Recommended)*:** Zero Day-1 speed drop. Each upgrade unlocks **only one small feature** after a 3-minute **Delta Drill** when the quiet *"Level N+1 Ready"* tray indicator detects readiness.
-* **Start at Any Level `X` (`L1–L14`):** Experienced users can jump straight to Level `X` during Onboarding. `QC` runs the 2-minute `L1` calibration/hardware probe first, then launches a **Consolidated `Levels 1..X` Onboarding Drill** teaching all prerequisite rules at once.
-* **Permanent `level_cap` Lock:** Stop at any plateau forever—every key assigned strictly to levels `> level_cap` stays `100%` OS-native.
+* **Start at Level 1 *(Recommended)*:** Zero Day-1 slowdown. Once you feel comfortable, a quiet tray note gently suggests the next level—each upgrade adds just one small piece after a **3-minute focused mini-drill**.
+* **Start at Any Level (1–14):** Prefer to dive right in? Choose any starting level during setup. After a quick 2-minute speed calibration, QwertyChords runs **one combined onboarding lesson** covering every earlier rule up to your chosen level.
+* **Stop at Any Plateau Forever:** Every level can be your permanent home. Any key belonging to higher levels stays **100% untouched** for your operating system and apps.
 
-### Monotonic Muscle-Memory Guarantee (`Level N ⊂ Level N+1`)
+### Organic Upgrades Without Unlearning
 
-* **Zero Refactor Across All 14 Levels:** Every `QQ` word, full-stem `CL1` chord (`wrkng`, `edctn`, `impsb`), `Tab`/`Shift+Tab` tie-breaker (`L3+`), and `CL2` chord learned at Level `N` stays **`100%` valid with identical Top-1 output** at all Levels `> N`.
-* **Why `SB-L / SB-C / SB-R` Do Not Break Learned Habits:** `SB-C` (`Space`) never changes role (`L1–L14`). `SB-L` (`L5–L6`, `L10`) and `SB-R` (`L7`, `L9`) govern `1–3` char words, phrases, and bound prefixes that were **never assigned to `CL1`**, while sequential `QQ` (`t-h-e-Space`) keeps working identically—so new thumb chords replace `QQ` organically without errors or overwriting. *(Moving from Virtual `Alt` keys to a physical Split-3 bar at `L12` keeps every logical chord `100%` identical with only a `~1.5u` inward thumb shift unless enabled at `L1`.)*
+Every level strictly **adds** options—nothing you learned before breaks:
+* **Standard QWERTY** and every earlier **`ChordL1`** chord continue producing the exact same result at every higher level.
+* **`Tab` / `Shift+Tab`** cycling for rare close ties (introduced at Level 3) keeps working forever, even after Level 8 adds direct one-tap `#1–#4` suffix-key picks.
+* **`ChordL2` thumb chords don't conflict with earlier habits:** Because 1–3 letter words are kept out of `ChordL1` at Levels 1–4, adding them to the thumb keys at Levels 5 and 7 never overwrites an old chord. Typing *the* or *de* normally continues to work while one-stroke thumb taps take over naturally. *(Upgrading later from `Alt` / `AltGr` to a physical split spacebar keeps every chord identical, changing only how far inward your thumb rests.)*
 
 ### All 14 Levels at a Glance
 
-| Act | Lvl | Level Name | What Unlocks (Additive Only) | Bottleneck Relieved | Plateau? | Modeled WPM (`80` Base)* |
+| Stage | Level | Name | What It Adds (Nothing Removed) | Why You'll Want It | Good Stopping Point? | Estimated Speed (`80 WPM` Base)* |
 | :--- | :---: | :--- | :--- | :--- | :--- | :---: |
-| **Act I: `QC T1`** (`$0` `2KRO`, Stock or `QC-4`) | **L1** | **Calibration & Shield** | Layout track (`Stock`/`QC-4`), `P25/P50/P90`, `2KRO`/Hz probe, `DHM`, pure `QQ` | Prevents false rollover triggers | Baseline | **`80`** (`1.00×`) |
-| | **L2** | **25 Open Chords** | Top `25` zero-collision `4+` `CL1` words (no ties) | First high-ROI chord wins | Starter | **`~85–90`** (`1.08×`) |
-| | **L3** | **Core `CL1` + `P3`** | Top `300` `CL1` + `P3` LM + 1-line bar (`Tab` cycle) | Covers `~46%–72%` of `4+` chars | **Plateau #1** | **`~100–110`** (`1.30–1.37×`) |
-| | **L4** | **Full `CL1` + Free Thumbs** | Full `4+` `CL1` + `L1/R1` bottom-row postures | Remaining `4+` sequential words | `CL1` ceiling | **`~120–145`** (`1.50–1.83×`) |
-| | **L5** | **`CL2` Gateway** | `SB-L+1` (`~26` `3`-char words) + solo-tap Undo | `3`-char `QQ` words (`the/que`) | 1st thumb bank | **`~134–155`** (`1.68–1.94×`) |
-| | **L6** | **Phrase Flow** | `SB-L+2` (`50–80` 2-word phrases & abbr.) | Repetitive 2-word glue phrases | **Plateau #2** | **`~145–160`** *(+phrasing)* |
-| | **L7** | **Full 3-Split** | `SB-R+1` (`~24` `2`-char words) | Remaining `2`-char `QQ` words (`de/of`) | **Plateau #3 (`2×`)** | **`~155–165`** (`1.94–2.06×`) |
-| **Act II: `QC T2`** (Pro / `NKRO` / Split-3) | **L8** | **Dual-Role Suffixes** | `R-Op1–4` suffixes + `#1–#4` picks *(keeps `Tab`)* | Inflected word endings & multi-tap ties | Max stock HW | **`~170–175`** *(est.)* |
-| | **L9** | **Morpheme Chaining** | `SB-R+2` bound prefixes + `P3` assimilation | Long prefixed words (`in-+posible`) | Poly-morphemic | **`~180–185`** *(est.)* |
-| | **L10** | **Phrase Architect** | `SB-L+3` custom `.jsonl` banks & domain macros | Boilerplate emails, code & jargon | **Custom Pro** | **`~190–200`** *(est.)* |
-| | **L11** | **NKRO Pure Chords** | `4`-key simultaneous chords (arpeggios off) | Arpeggio roll latency on `NKRO` boards | `NKRO` precision | **`~200–212`** *(est.)* |
-| | **L12** | **Physical Split-3 `SB`** | QMK/VIA 3-switch spacebar (`2.25u+1.25u+2.75u`) | Outer thumb reach to `Alt` keys | Thumb mastery | **`~212–225`** *(est.)* |
-| | **L13** | **Poly-Morphemic Overlays** | Single-flow `Prefix + Stem + R-Op` + domain `.jsonl` overlays *(no layout swap)* | Multi-affix & bilingual vocabulary | Domain expert | **`~225–240`** *(est.)* |
-| | **L14** | **`QC` Grandmaster** | Deep `200–400+` phrase banks + reflex-paced `IW` | Unchorded floor minimized | **Plateau #4** | **`~240–260+`** *(unverified)* |
+| **Everyday Tier** *(any `$0` laptop keyboard)* | **1** | **Calibration & Safety** | Layout choice, personal speed calibration, keyboard rollover check, Standard QWERTY | Blocks accidental triggers while typing fast | Starting point | **`80 WPM`** |
+| | **2** | **25 Starter Chords** | First 25 unmistakable 4+ letter `ChordL1` chords | Immediate win on frequent words | Easy starter | **`~85–90 WPM`** |
+| | **3** | **Core 300 + Context** | Top 300 `ChordL1` chords + local sentence context + `Tab` for rare ties | Covers ~46%–72% of longer-word text | **Plateau #1 (Casual)** | **`~100–110 WPM`** |
+| | **4** | **Full `ChordL1`** | Full 4+ letter `ChordL1` dictionary + comfortable thumb bottom-row reaches | No more typing long everyday words one letter at a time | `ChordL1` peak | **`~120–145 WPM`** |
+| | **5** | **`ChordL2` Left Bank** | `Left Alt` + 1 key for ~26 common 3-letter words + solo-tap Undo | Speeds up *the, and, que, con* | First thumb bank | **`~134–155 WPM`** |
+| | **6** | **Phrase Flow** | `Left Alt` + 2 keys for 50–80 common two-word phrases & abbreviations | Turns *of the, I have, de la* into one tap | **Plateau #2 (Daily Sweet Spot)** | **`~145–160 WPM`** |
+| | **7** | **`ChordL2` Right Bank** | Right thumb (`Right Alt` / `Right Ctrl` / `Right Cmd`) + 1 key for ~24 common 2-letter words | Speeds up *of, to, in, de, la* | **Plateau #3 (`~2×` Goal)** | **`~155–165 WPM`** |
+| **Pro Tier** *(optional suffixes, macros & pro hardware)* | **8** | **Suffix Keys** | 4 right-hand punctuation keys add endings (*-s, -ing, -ed, -tion/-ción*) and pick `#1–#4` ties | One-stroke inflections and faster tie picks | Peak on standard laptop | **`~170–175 WPM`** |
+| | **9** | **Prefixes** | Right thumb + 2 keys for prefixes (*un-, in-, re-, des-*) with smart spelling blending | Compresses long prefixed words cleanly | Multi-part word fluency | **`~180–185 WPM`** |
+| | **10** | **Custom Phrases** | `Left Alt` + 3 keys for unlimited personal phrases, email sign-offs & code macros | Removes repetitive personal typing | **Custom Pro Plateau** | **`~190–200 WPM`** |
+| | **11** | **Full Multi-Key Chords** | 4-key simultaneous `ChordL1` on mechanical keyboards with full multi-key rollover | Eliminates rolling delay on pro boards | Mechanical precision | **`~200–212 WPM`** |
+| | **12** | **Physical Split Spacebar** | Maps `Left Alt` / `Spacebar` / `Right Alt (AltGr)` roles onto 3 physical spacebar buttons | Shorter, more relaxed thumb travel | Hardware comfort peak | **`~212–225 WPM`** |
+| | **13** | **Full Compound Words** | Smoothly chains prefix + root + suffix, plus shareable topic/bilingual word packs | Handles dense technical & bilingual writing | Specialist plateau | **`~225–240 WPM`** |
+| | **14** | **Grandmaster** | Deep 200–400+ phrase library tuned for reflex-paced writing on familiar topics | Shrinks leftover Standard QWERTY typing to a tiny fraction | **Plateau #4 (Expert)** | **`~240–260+ WPM`** |
 
-*\*`[Modeled / Analytical Estimate]` combining measured character-bucket shares (`74.5%–78.5%` `4+` chars) with assumed effective speedup factors (`2.25×–2.45×`, bounded by a `240–285 ms` chord motor cycle floor, excluding cognitive/verification pause). Act II ceilings (`L8–L14`) are extrapolations pending empirical user testing. Hand-balance and conflict figures come from [`test_ergonomics_qwerty.py`](./docs/reconciliationAudit/tests/test_ergonomics_qwerty.py).*
-
----
-
-## Two-Track Platform Architecture & Privacy
-
-One pure-Rust domain core (`packages/engine`, zero UI/OS dependencies) drives every target—eliminating global keylogger hooks, blind synthetic backspaces, and Wayland caret bugs:
-
-* **Track A — MVP (Web Playground & Browser Extension):** Rust compiled to **WASM** inside a Vite/React **Web Playground** (`apps/web`) and a **Manifest V3 Browser Extension** (`apps/extension`) restricted strictly to editable DOM fields (`<input type="text">`, `<textarea>`, `[contenteditable="true"]`) with per-URL allow/blocklists (`mail.google.com`, `github.com`, etc.). *(Note: Google Docs uses a custom canvas editor rather than standard `[contenteditable]`, so full Docs support lives in Track B Native OS IMEs or requires a dedicated Docs iframe bridge.)*
-* **Track B — Full Desktop (Native OS IMEs + Tauri 2.0 Control Center):**
-  * **Windows 10/11:** Text Services Framework (**`TSF`**) — native caret tracking, atomic inline composition, zero keylogger/EDR flags.
-  * **macOS:** **`InputMethodKit`** (`IMKInputController`) — native inline pre-edit, automatic `Secure Input` password bypass, zero Accessibility prompts.
-  * **Linux (Wayland & X11):** **`IBus` / `Fcitx5`** — native Wayland compositor popup placement, zero root privileges.
-  * **Tauri 2.0 Control Center (`packages/ui`):** Pastel music-inspired light/dark shell (`Onboarding` wizard + 5 routes: `Playground`, `General`, `ChordsL1`, `ChordsL2`, `Preferences`), collapsible right slide-over offline-bundled `README.md` drawer (updates checked only via a manual button in `Preferences`), and **`NO_FLOATING_WEBVIEW`** (desktop live typing renders strictly via Native OS IMEs with zero hot-path WebView IPC).
-* **Privacy & Hardening:** The Shadow Context Buffer (`SB`) is a bounded (`~6` tokens) `ZeroizeOnDrop` ring buffer storing **hashed word IDs + lengths** (plus one active pre-rewrite Undo token), auto-flushed on focus change, click, navigation, or password focus. Analytics are strictly **opt-in, aggregate, and local-only**—zero keystroke logging, zero outbound telemetry.
-* **Validation-Gated Roadmap:** **Phase 0** (`compiler/` `wordfreq`/SUBTLEX `50k` held-out CI gate: `Top-1 ≥ 94% EN / ≥ 92% ES`) → **Phase 1** (Rust/WASM core + Track A MVP + live `< 0.5%` `QQ` FP trial) → **Phase 2** (Track B Native OS IMEs + Tauri Control Center) → **Phase 3** (Act II `L8–L14`, `.jsonl` sharing, and pre-registered NASA-TLX user study).
+*\*Speed numbers are analytical estimates based on an 80 WPM starting typist and measured word-length shares—not guaranteed results. Actual real-world speed depends on practice and cognitive pace, and Pro Tier ceilings (Levels 8–14) remain unverified until live user studies run.*
 
 ---
 
-## Bibliography & Research Foundations
+## Everyday Comfort, Platforms & Privacy
+
+* **Fast-typing protection (no accidental chords):** Normal fast typing often overlaps two keys slightly—especially at 60–120 WPM. QwertyChords prevents misfires by checking only **clean word starts**, timing both key press **and** release against your personal speed calibration, and verifying the word exists in your dictionary. Inside native input methods, letters appear immediately with **zero visible typing lag**.
+  * *Quick hardware note:* On ~67 Hz Bluetooth keyboards above 110 WPM, the timing check automatically widens slightly so genuine chords aren't missed; wired or 2.4 GHz keyboards are recommended if you climb into the Pro Tier.
+* **Calm visual feedback (no distracting menus):** Research on word prediction shows scanning long suggestion lists often erases the speed you save. During live typing, the helper stays collapsed to a **thin single line** and opens only on rare close ties (~3%–5% of words)—where `Tab` / `Shift+Tab` (plus the 4 suffix keys from Level 8) let you pick instantly, while yielding automatically to editor/browser autocomplete popups. If a chord matches nothing, it stays gently underlined in **Waiting Mode** so you can add a vowel or press `Esc` instead of getting garbled letters.
+* **Comfortable hands & safe punctuation:** Inspired by coordinated hand-and-forearm alignment from the Taubman piano approach (adapted carefully for flat, staggered computer keyboards), QwertyChords uses your thumbs on the bottom row and lets either index finger borrow center keys (`T, G, B, Y, H, N`). Commas (`,`), periods (`.`), the Spanish accent key (`´`), and Spanish **`H` / `Ñ`** stay pure and protected. Suffix keys adapt automatically to your layout:
+  * **US-ANSI:** `; ' [ ]` · **Spanish (ISO-ES):** `+ - ' ¡` · **Latin American:** `+ { } -` · **French (AZERTY):** `` `) = $ *` `` · **German (QWERTZ):** `+ # - <` *(note: `<` sits on the left hand)* · **Dvorak:** `- = / \`.
+* **Where it runs (planned rollout):**
+  * **Web Playground & Browser Extension:** Try everything in your browser with zero installs. The extension activates **only inside editable text boxes**, skips password fields, and lets you block shortcut-heavy sites (`mail.google.com`, `github.com`, etc.). *(Google Docs uses a custom canvas editor, so full Docs support lives in the native desktop app.)*
+  * **Desktop App (Windows, macOS & Linux including Wayland):** Runs as an official **native system Input Method** (no keylogger-style hooks, no flickering floating windows, automatic password-field bypass, safe mode for Vim/Helix on `Esc`, and seamless screen-reader and `Ctrl+Z` undo support) paired with a calm, pastel **Control Center** (`Onboarding`, `Playground`, `General`, `ChordsL1`, `ChordsL2`, and `Preferences` plus a slide-over offline copy of this guide).
+* **100% offline & private by design:** Processing happens locally on your machine with **zero keystroke logging** and **zero background network traffic**. Recent sentence context is stored only as short-lived hashed word IDs in memory and wiped immediately when you switch windows, click elsewhere, press navigation keys, or focus a password box. Documentation updates only run if you click the manual button in Preferences. Switching QwertyChords **OFF** leaves your Spacebar completely untouched (with an optional separate toggle for 3-key custom left-thumb macros).
+* **Roadmap & honesty:** Before shipping desktop apps, the project gates each step on real data: (1) verifying 50,000-word English and Spanish sentence accuracy using real conversational frequency corpora, (2) confirming under 0.5% accidental triggers with live typists in the Web Playground, (3) shipping native desktop input methods, and (4) publishing an empirical user study measuring real speed, accuracy, and cognitive workload.
+
+---
+
+## Bibliography
+
+### Project Documentation & Specifications
+
+*(Detailed technical terminology—including the full Glossary—lives in the companion documentation below.)*
+
+* **[Linguistic, Cognitive & Biomechanical Specification (`docs/Documentation.md`)](./docs/Documentation.md)** — Complete technical manual with the full **Glossary**, theoretical foundations, English and Spanish profiles, 14-level guide, and evaluation protocol.
+* **[System Architecture Specification (`docs/Architecture.md`)](./docs/Architecture.md)** — Hexagonal Rust/WebAssembly architecture, native OS input-method design, timing state machine, verified 64-bit bitmask vectors, parameter registry, and storage contracts.
+* **[UI & Live Surface Specification (`docs/UI.md`)](./docs/UI.md)** — Control Center design, onboarding wizard, keyboard preview, and live typing surface contracts.
+* **[Research & Bibliography Dossier — Spanish (`docs/Informe_de_investigacin_Estudios_y_autores_mencionados_en_Qw.md`)](./docs/Informe_de_investigacin_Estudios_y_autores_mencionados_en_Qw.md)** — Spanish research summary covering the 8 sources cited below.
+* **[Formal Reconciliation Review (`docs/reconciliationAudit/final_report.md`)](./docs/reconciliationAudit/final_report.md)** — Synthesis of critical audits, risk register, verification scripts, and prioritized roadmap.
+* **License:** [Apache License 2.0](./LICENSE).
 
 ### 1. Academic Research: Abbreviated Text Input and Prediction
 
@@ -198,15 +206,3 @@ One pure-Rust domain core (`packages/engine`, zero UI/OS dependencies) drives ev
   * URL: https://en.wikipedia.org/wiki/Zipf%27s_law
 * **Amdahl, G. M. (1967).** "Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities." *AFIPS Conference Proceedings*, Vol. 30 (Atlantic City, N.J., Apr. 18–20), AFIPS Press, Reston, Va., pp. 483–485.
   * URL: https://www3.cs.stonybrook.edu/~rezaul/Spring-2012/CSE613/reading/Amdahl-1967.pdf
-
----
-
-## Want to Dive Deeper?
-
-* **[Full Linguistic, Cognitive & Biomechanical Specification](./docs/Documentation.md)** — Complete 3-Paradigm model, Taubman Free-Thumb analysis, Laws 1–5, English & Spanish profiles, 14-level routine, and empirical evaluation protocol.
-* **[System Architecture Specification](./docs/Architecture.md)** — Hexagonal Rust/WASM architecture, Two-Track Native OS IME design, `P1 → P2 → P3` FSM, verified `u64` bitmask vectors, `parameters.toml` registry, and hybrid storage contracts.
-* **[UI & Live Surface Specification (`docs/UI.md`)](./docs/UI.md)** — Control Center shell (`Onboarding` + 5 tabs), `NO_FLOATING_WEBVIEW` contract, `UnifiedKeyboardPreview`, and unified `LiveSurfaceState` interface.
-* **[Research & Bibliography Dossier (ES)](./docs/Informe_de_investigacin_Estudios_y_autores_mencionados_en_Qw.md)** — Spanish research summary documenting the 8 academic, biomechanical, and statistical sources.
-* **[Formal Reconciliation Review (`final_report.md`)](./docs/reconciliationAudit/final_report.md)** — Issue-by-issue reconciliation matrix, risk register, verification scripts, and P0–P2 execution plan.
-
-*Licensed under the [Apache License 2.0](./LICENSE).*

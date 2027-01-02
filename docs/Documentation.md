@@ -273,26 +273,48 @@ All five laws are defined as pure executable reference logic (planned in `compil
 Because fast `60–120 WPM` typists routinely overlap sequential `QQ` keystrokes by `30–80 ms` (`th`, `in`, `er`, `de`, `la`), a naive scalar timer (`25 ms`) fails catastrophically. `QC` defends blind-typing accuracy across **four deterministic layers**:
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 280, "padding": 16}} }%%
 flowchart TD
-    IN["Hardware / DOM KeyEvent"] --> SAFE{"Editable Field?\nNot Password / Blocklist / QC-ON?"}
-    SAFE -->|"No"| PASS["100% Native OS Pass-Through"]
-    SAFE -->|"Yes"| P1["P1: Key Hygiene\nIgnore injected · Edge-trigger Space↓\nSnapshot DHM · Tag SB-L / SB-R"]
-    P1 --> ESC{"Modal Esc / Toggle /\nOne-Shot QQ Escape?"}
-    ESC -->|"Yes"| QQOUT["Pure QQ (auto-rearm on Space↓ if AR=true)"]
-    ESC -->|"No"| THUMB{"SB-L or SB-R Held?"}
-    THUMB -->|"Yes"| CL2["CL2 / Bound Prefix Lookup\n(Zero Space hold lag)"]
-    THUMB -->|"No"| P2{"P2: Word-Start Gate & Dual-Edge\nClean start + DHM clear?\nΔt_down ≤ onset_cap · Ratio ≥ 0.65\nΔt_up ≤ 36+0.5·poll · K3↓ ≤ K1↑"}
-    P2 -->|"No (Sequential QQ)"| PRE["Emit Immediately to QQ / Pre-Edit\n(0 ms visual lag)"]
-    P2 -->|"Yes (Candidate Chord)"| LEX{"Active 4+ Lexicon Match?\n(Δt < 12 ms unions K1/K2)"}
-    LEX -->|"Zero Match"| WAIT["Waiting Mode (IME Pre-Edit)\nNever inject raw garbage!"]
-    LEX -->|"Match (1..n)"| P3["P3: Local Context & Diacritics\nPruned 3-gram + POS (2–15 MB, <0.5 ms target)\nPre-chord ´ · Syntactic tilde · IW rollback"]
-    P3 --> EMIT["Atomic IME Pre-Edit Update\nCollapsed 1-line status bar\n(Unfolds only on low-confidence tie)"]
-    EMIT --> NEXT{"Next User Key"}
-    NEXT -->|"Space (SB-C)"| COMMIT["Commit active word + insert Space"]
-    NEXT -->|"Punct (, . ? ! : ;)"| SNAP["Commit + snap punct (LSA=false)"]
-    NEXT -->|"R-Op1–4 (L8+, bar open)"| PICK["Instant #1–#4 pick & commit"]
-    NEXT -->|"Tab / Shift+Tab (L3+, bar open)"| CYCLE["Cycle candidate (yields to IDE popup)"]
-    NEXT -->|"SB-L tap / Ctrl+Z"| UNDO["Whole-Chord Undo (Ctrl+Shift+Z Redo)"]
+    IN["Hardware / DOM KeyEvent"]
+    SAFE{"Editable?\nNot pwd / QC ON"}
+    PASS["100% Native Pass-Through"]
+    P1["P1: Key Hygiene\nIgnore injected, Space-down\nSnapshot DHM, tag SB-L/R"]
+    ESC{"Esc / Toggle /\nQQ Escape?"}
+    QQOUT["Pure QQ Mode\n(Auto-rearm if AR=true)"]
+    THUMB{"SB-L or SB-R\nHeld?"}
+    CL2["CL2 / Prefix Lookup\n(Zero Space hold lag)"]
+    P2{"P2: Dual-Edge?\nClean start / DHM=0\ndt_d / ratio / dt_u"}
+    PRE["Emit to QQ / Pre-Edit\n(0 ms visual lag)"]
+    LEX{"4+ Lexicon?\n(<12ms K1/K2)"}
+    WAIT["Waiting Mode (Pre-Edit)\nNever inject raw garbage"]
+    P3["P3: Context & Diacritics\n3-gram+POS (<0.5 ms target)\nAcute flag / tilde / IW"]
+    EMIT["Atomic IME Pre-Edit\n1-line bar collapsed\n(Unfolds only on tie)"]
+    NEXT{"Next User Key?"}
+    COMMIT["Commit word + Space"]
+    SNAP["Commit + snap punct\n(LSA = false)"]
+    PICK["Pick #1-#4 & commit"]
+    CYCLE["Cycle candidate\n(Yields to IDE popup)"]
+    UNDO["Whole-Chord Undo\n(Ctrl+Shift+Z Redo)"]
+
+    IN --> SAFE
+    SAFE -->|"No"| PASS
+    SAFE -->|"Yes"| P1
+    P1 --> ESC
+    ESC -->|"Yes"| QQOUT
+    ESC -->|"No"| THUMB
+    THUMB -->|"Yes"| CL2
+    THUMB -->|"No"| P2
+    P2 -->|"No (QQ)"| PRE
+    P2 -->|"Yes (Chord)"| LEX
+    LEX -->|"0 match"| WAIT
+    LEX -->|"1..n"| P3
+    P3 --> EMIT
+    EMIT --> NEXT
+    NEXT -->|"Space (SB-C)"| COMMIT
+    NEXT -->|"Punct"| SNAP
+    NEXT -->|"R-Op1-4 (L8+)"| PICK
+    NEXT -->|"Tab (L3+)"| CYCLE
+    NEXT -->|"SB-L / Ctrl+Z"| UNDO
 ```
 
 #### Layer 1 — Automatic Kinematic Prevention (`P1` + `P2`)

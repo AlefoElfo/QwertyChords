@@ -16,45 +16,46 @@ Rather than relying on global keylogger-style OS hooks (`WH_KEYBOARD_LL` / `CGEv
 * **Track B (Full Desktop):** Native Rust linked directly into each OS's official **Input Method Editor (IME)** API (`TSF`, `InputMethodKit`, `IBus`/`Fcitx5`), paired with a **Tauri 2.0 Pastel Music Control Center** (`apps/desktop`)—keeping WebView IPC completely off the keystroke hot path.
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 280, "padding": 16}} }%%
 flowchart LR
     subgraph Driving["Driving Adapters (Input)"]
-        A1["Web DOM & MV3 Extension\n(Editable Fields -> WASM)"]
+        A1["Web DOM & MV3 Ext.\n(Editable -> WASM)"]
         A2["Windows TSF IME\n(Native Rust)"]
-        A3["macOS IMKInputController\n(Native Rust)"]
-        A4["Linux IBus / Fcitx5 IME\n(Wayland & X11)"]
-        A5["Tauri 2.0 Control Center\n(Settings & Onboarding IPC)"]
+        A3["macOS IMK IME\n(Native Rust)"]
+        A4["Linux IBus / Fcitx5\n(Wayland & X11)"]
+        A5["Tauri Control Center\n(Settings & IPC)"]
     end
 
     subgraph InPorts["Input Ports"]
-        IP1["IKeyInputPort\n(KeyDown/Up, Focus, Toggle)"]
-        IP2["IConfigControlPort\n(level_cap, Presets, Packs)"]
+        IP1["IKeyInputPort\n(Key, Focus, Toggle)"]
+        IP2["IConfigControlPort\n(level_cap, Packs)"]
     end
 
-    subgraph Core["Domain Core (packages/engine — Pure Rust)"]
+    subgraph Core["Domain Core (Pure Rust)"]
         FAC["QwertyChordsEngine\n(Application Facade)"]
-        P1["P1: KeyHygiene\n(Space↓, DHM, SB-L/R, Watchdog)"]
-        P2["P2: KinematicsFsm\n(Word-Start, Dual-Edge, Pre-Edit)"]
-        P3["P3: ContextResolver\n(u64 Lookup, 3-Gram+POS, Tilde, Waiting Mode)"]
-        SB["ShadowContextBuffer\n(ZeroizeOnDrop Hashed Ring)"]
-        REG["Generated registry.rs\n(from parameters.toml)"]
-        UI_P["StatusBarProjector\n(1-Line Bar / 3-Row Explorer)"]
+        P1["P1: KeyHygiene\n(Space-dn, DHM, SB)"]
+        P2["P2: KinematicsFsm\n(Dual-Edge, Pre-Edit)"]
+        P3["P3: ContextResolver\n(u64, 3-Gram, Tilde)"]
+        SB["ShadowContextBuffer\n(Zeroize Hashed Ring)"]
+        REG["registry.rs\n(from parameters.toml)"]
+        UI_P["StatusBarProjector\n(Live / 3-Row View)"]
     end
 
     subgraph OutPorts["Output Ports"]
-        OP1["IImeCompositionPort\n(Pre-Edit, Commit, Undo)"]
-        OP2["IStatusBarPort\n(Collapsed / Unfolded Tie)"]
-        OP3["ILexiconLmPort\n(fst + Packed Binary Trie)"]
+        OP1["IImeCompositionPort\n(Pre-Edit, Commit)"]
+        OP2["IStatusBarPort\n(LiveSurfaceState)"]
+        OP3["ILexiconLmPort\n(fst + Binary Trie)"]
         OP4["IUserPackPort\n(.jsonl Custom Packs)"]
         OP5["IConfigPort\n(TOML Settings)"]
     end
 
     subgraph Driven["Driven Adapters (Output)"]
-        D1["Browser DOM / Pre-Edit Emitter\n(NFC Graphemes)"]
-        D2["OS IME Composition Surface\n(TSF / IMK / IBus Atomic Update)"]
-        D3["Control Center UI (packages/ui)\n(Onboarding + 5 Tabs; NO Floating WebView)"]
-        D4["Compiled Lexicon & LM Store\n(50k fst + 3-Gram/POS, 2–15 MB)"]
-        D5["Local .jsonl Pack Store\n(Custom CL2 & Macros)"]
-        D6["TOML Config Store\n(Offline Bundled README)"]
+        D1["Browser DOM Emitter\n(NFC Graphemes)"]
+        D2["OS IME Surface\n(TSF / IMK / IBus)"]
+        D3["Control Center UI\n(No Floating WebView)"]
+        D4["Lexicon & LM Store\n(50k fst, 2-15 MB)"]
+        D5["Local .jsonl Store\n(CL2 & User Macros)"]
+        D6["TOML Config Store\n(Bundled README)"]
     end
 
     A1 --> IP1
@@ -134,18 +135,32 @@ flowchart LR
 The legacy `SPACE_PENDING` (`150 ms` `Space`-hold) state, scalar `25 ms` overlap timer, raw-consonant fallback, and global unanchored `u64` fallback are **retired**.
 
 ```mermaid
+%%{init: {"flowchart": {"htmlLabels": false, "wrappingWidth": 280, "padding": 16}} }%%
 flowchart TD
-    EV["Normalized KeyStroke\n(scan code, char, timestamp_us)"] --> G{"QC ON & Editable?\nNot Password / Injected / Blocklist"}
-    G -->|"No"| NAT["NATIVE_BYPASS"]
-    G -->|"Yes"| P1["P1: KeyHygiene\nEdge-trigger Space↓ · Snapshot DHM\n4000 ms stuck-key watchdog"]
-    P1 --> T{"SB-L or SB-R Held?"}
-    T -->|"Yes"| CL2["CL2_CAPTURE\n(SB-L+1/2/3, SB-R+1/2, or solo undo tap)"]
-    T -->|"No"| P2{"P2: Word-Start & Dual-Edge\nClean buffer & DHM == 0?\nΔt_down ≤ onset_cap · Ratio ≥ 0.65\nΔt_up ≤ 36+0.5·poll · K3↓ ≤ K1↑"}
-    P2 -->|"No"| QQ["QQ_PASSTHROUGH\n(0 ms visual lag)"]
-    P2 -->|"Yes"| LK{"Active 4+ Lexicon?\n(|t(K1)-t(K2)| < 12 ms unions K1/K2)"}
-    LK -->|"0 Matches"| WM["WAITING_MODE\n(Hold raw keys in IME pre-edit;\nadd vowel, refine, or Esc -> QQ)"]
-    LK -->|"1..n Matches"| P3["P3: Forward 3-Gram + POS LM\nPre-chord ´ · Syntactic tilde\nIW < P10 rollback · NFC output"]
-    P3 --> PE["PRE_EDIT_ACTIVE\n(1-line bar collapsed unless tie)"]
+    EV["Normalized KeyStroke\n(code, char, timestamp_us)"]
+    G{"QC ON & Editable?\nNo pwd / blocklist"}
+    NAT["NATIVE_BYPASS"]
+    P1["P1: KeyHygiene\nSpace-down / DHM snapshot\n4000 ms stuck watchdog"]
+    T{"SB-L or SB-R\nHeld?"}
+    CL2["CL2_CAPTURE\n(SB-L+1/2/3, SB-R+1/2,\nor solo undo tap)"]
+    P2{"P2: Dual-Edge?\nDHM=0 / dt_d / ratio\ndt_u / K3-dn <= K1-up"}
+    QQ["QQ_PASSTHROUGH\n(0 ms visual lag)"]
+    LK{"4+ Lexicon?\n(<12ms K1/K2)"}
+    WM["WAITING_MODE (Pre-Edit)\nAdd vowel, refine,\nor Esc -> QQ"]
+    P3["P3: 3-Gram + POS LM\nAcute flag / tilde\nIW rollback / NFC out"]
+    PE["PRE_EDIT_ACTIVE\n(1-line bar collapsed\nunless low-conf tie)"]
+
+    EV --> G
+    G -->|"No"| NAT
+    G -->|"Yes"| P1
+    P1 --> T
+    T -->|"Yes"| CL2
+    T -->|"No"| P2
+    P2 -->|"No"| QQ
+    P2 -->|"Yes"| LK
+    LK -->|"0 match"| WM
+    LK -->|"1..n"| P3
+    P3 --> PE
 ```
 
 ```mermaid
